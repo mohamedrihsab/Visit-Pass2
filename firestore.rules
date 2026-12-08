@@ -1,0 +1,108 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidVisitor(data) {
+      return data.size() >= 8 && data.size() <= 22 &&
+        data.passNumber is string && data.passNumber.size() > 0 && data.passNumber.size() <= 64 &&
+        data.fullName is string && data.fullName.size() > 0 && data.fullName.size() <= 120 &&
+        data.mobileNumber is string && data.mobileNumber.size() > 0 && data.mobileNumber.size() <= 40 &&
+        data.companyName is string && data.companyName.size() > 0 && data.companyName.size() <= 120 &&
+        data.visitType is string && data.visitType.size() <= 40 &&
+        data.department is string && data.department.size() <= 80 &&
+        data.purpose is string && data.purpose.size() <= 150 &&
+        data.status in ['CHECKED_IN', 'CHECKED_OUT'] &&
+        isOptionalString(data, 'branchName', 120) &&
+        isOptionalString(data, 'branchCode', 40) &&
+        isOptionalString(data, 'personToMeet', 120) &&
+        isOptionalString(data, 'email', 160) &&
+        isOptionalString(data, 'checkInFormattedTime', 64) &&
+        isOptionalString(data, 'checkOutFormattedTime', 64) &&
+        isOptionalString(data, 'kioskSessionId', 64) &&
+        isOptionalString(data, 'userId', 128);
+    }
+
+    // Strict multi-tenant isolation: every signed-in Google account operates in its own namespace.
+    match /users/{userId} {
+      allow read, write: if isOwner(userId);
+
+      // Account-scoped visitor logbook.
+      // Reading, updating, and deleting strictly require the owning Google account.
+      // Unauthenticated Touchless Mobile QR submissions may only create active CHECKED_IN records with an integer timestamp and no spoofed userId.
+      match /visitors/{visitorId} {
+        allow read, delete: if isOwner(userId);
+        allow create: if isValidVisitor(request.resource.data) && (
+          isOwner(userId) || (
+            request.resource.data.status == 'CHECKED_IN' &&
+            request.resource.data.timestamp is int &&
+            request.resource.data.timestamp >= 1700000000000 &&
+            request.resource.data.timestamp <= 4102444800000 &&
+            !('userId' in request.resource.data)
+          )
+        );
+        allow update: if isOwner(userId) && isValidVisitor(request.resource.data);
+      }
+
+      // Private organization settings (SMTP credentials, Admin/Receptionist PINs, department emails).
+      // Strictly owner-only; never publicly readable.
+      match /settings/{settingId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      // Public lobby-only configuration for the Touchless Mobile QR portal
+      // (branch names, locations, departments, visit purposes, safety guidelines/helpline/contact, exit drawing).
+      // Only direct `get` on the known `config` document is public; collection listing is restricted to the owner.
+      match /public_portal/config {
+        allow get: if true;
+        allow list: if isOwner(userId);
+        allow write: if isOwner(userId) &&
+          !request.resource.data.keys().hasAny(['smtpConfig', 'smtpConfigEncrypted', 'adminPin', 'receptionistPin', 'departmentEmails']);
+      }
+
+      // Account-scoped email dispatch audit trail.
+      match /email_notifications/{notificationId} {
+        allow read, create, delete: if isOwner(userId);
+      }
+    }
+
+    // Firebase Trigger Email extension queue ('mail' collection).
+    // Strictly requires authentication, binds to the signed-in account, and bounds recipients and subject size.
+    match /mail/{mailId} {
+      allow create: if isAuthenticated() &&
+        request.resource.data.userId == request.auth.uid &&
+        request.resource.data.to is list &&
+        request.resource.data.to.size() >= 1 &&
+        request.resource.data.to.size() <= 10 &&
+        request.resource.data.message is map &&
+        request.resource.data.message.subject is string &&
+        request.resource.data.message.subject.size() <= 250;
+      allow read, delete: if isAuthenticated() &&
+        resource.data.userId == request.auth.uid;
+    }
+
+    // Legacy shared global collections are permanently closed to prevent cross-account data leaks and secret exposure.
+    match /visitors/{visitorId} {
+      allow read, write: if false;
+    }
+
+    match /settings/{settingId} {
+      allow read, write: if false;
+    }
+
+    match /email_notifications/{notificationId} {
+      allow read, write: if false;
+    }
+  }
+}

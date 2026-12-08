@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">SAIT Pass+</string>
+    <string name="company_title">SAIT Group</string>
+    <string name="registration_title">Visitor Registration</string>
+    <string name="sign_in_with_google">Sign in with Google</string>
+    <string name="sign_out">Sign Out</string>
+</resources>

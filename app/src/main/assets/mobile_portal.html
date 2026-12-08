@@ -1,0 +1,1693 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>SAIT Group — Online Visitor Registration</title>
+  
+  <!-- Immediate Theme Initialization to prevent white/dark flash -->
+  <script>
+    (function() {
+      try {
+        var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        var saved = localStorage.getItem('sait_liquid_theme');
+        var theme = saved ? saved : (prefersDark ? 'dark' : 'light');
+        document.documentElement.setAttribute('data-theme', theme);
+      } catch (e) {}
+    })();
+  </script>
+
+  <style>
+    :root, [data-theme="light"] {
+      --bg-start: #E6EFF9;
+      --bg-end: #F4F8FD;
+      --orb-1: rgba(56, 189, 248, 0.35);
+      --orb-2: rgba(99, 102, 241, 0.22);
+      --orb-3: rgba(20, 184, 166, 0.25);
+      --glass-bg: rgba(255, 255, 255, 0.82);
+      --glass-elevated: #FFFFFF;
+      --glass-input: #FFFFFF;
+      --glass-border-top: rgba(255, 255, 255, 0.98);
+      --glass-border-side: rgba(186, 230, 253, 0.65);
+      --glass-shadow: 0 16px 40px -10px rgba(15, 41, 66, 0.12), 0 2px 6px rgba(15, 41, 66, 0.04), inset 0 1px 1px rgba(255, 255, 255, 0.95);
+      --primary: #0F2942;
+      --primary-accent: #0284C7;
+      --pill-grad: linear-gradient(135deg, #0F2942 0%, #0284C7 100%);
+      --text-main: #0F172A;
+      --text-muted: #475569;
+      --border-subtle: #CBD5E1;
+      --input-border-focus: #0284C7;
+      --focus-ring: rgba(2, 132, 199, 0.22);
+      --chip-bg: rgba(241, 245, 249, 0.85);
+      --success: #10B981;
+      --error: #EF4444;
+      --warning: #F59E0B;
+    }
+
+    [data-theme="dark"] {
+      --bg-start: #060B18;
+      --bg-end: #0B1426;
+      --orb-1: rgba(14, 165, 233, 0.30);
+      --orb-2: rgba(79, 70, 229, 0.28);
+      --orb-3: rgba(16, 185, 129, 0.22);
+      --glass-bg: rgba(17, 24, 39, 0.86);
+      --glass-elevated: #1E293B;
+      --glass-input: rgba(15, 23, 42, 0.94);
+      --glass-border-top: rgba(224, 242, 254, 0.35);
+      --glass-border-side: rgba(56, 189, 248, 0.28);
+      --glass-shadow: 0 20px 48px -10px rgba(0, 0, 0, 0.55), inset 0 1px 1px rgba(224, 242, 254, 0.22);
+      --primary: #38BDF8;
+      --primary-accent: #38BDF8;
+      --pill-grad: linear-gradient(135deg, #0284C7 0%, #0369A1 100%);
+      --text-main: #F8FAFC;
+      --text-muted: #94A3B8;
+      --border-subtle: #334155;
+      --input-border-focus: #38BDF8;
+      --focus-ring: rgba(56, 189, 248, 0.25);
+      --chip-bg: rgba(30, 41, 59, 0.7);
+      --success: #34D399;
+      --error: #F87171;
+      --warning: #FBBF24;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      background: linear-gradient(180deg, var(--bg-start) 0%, var(--bg-end) 100%);
+      color: var(--text-main);
+      min-height: 100vh;
+      padding: 16px 14px 32px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      position: relative;
+      overflow-x: hidden;
+      touch-action: manipulation;
+      transition: background 0.35s ease, color 0.3s ease;
+    }
+
+    /* Ambient Optical Liquid Glass Backdrop */
+    .aurora-canvas {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      overflow: hidden;
+    }
+    .aurora-orb {
+      position: absolute;
+      border-radius: 50%;
+      filter: blur(55px);
+      animation: floatOrb 14s ease-in-out infinite alternate;
+    }
+    .aurora-orb.orb-1 {
+      width: 340px;
+      height: 340px;
+      background: var(--orb-1);
+      top: -70px;
+      left: -70px;
+    }
+    .aurora-orb.orb-2 {
+      width: 300px;
+      height: 300px;
+      background: var(--orb-2);
+      top: 36%;
+      right: -80px;
+      animation-delay: -5s;
+    }
+    .aurora-orb.orb-3 {
+      width: 290px;
+      height: 290px;
+      background: var(--orb-3);
+      bottom: -60px;
+      left: 8%;
+      animation-delay: -9s;
+    }
+    @keyframes floatOrb {
+      0% { transform: translate(0, 0) scale(0.95); }
+      100% { transform: translate(28px, 24px) scale(1.12); }
+    }
+
+    .container {
+      width: 100%;
+      max-width: 480px;
+      position: relative;
+      z-index: 1;
+    }
+
+    /* Corporate Header Card */
+    .header {
+      background: linear-gradient(145deg, rgba(15, 41, 66, 0.95), rgba(2, 132, 199, 0.88));
+      backdrop-filter: blur(24px) saturate(190%);
+      -webkit-backdrop-filter: blur(24px) saturate(190%);
+      color: #ffffff;
+      border-radius: 24px;
+      padding: 22px 18px 20px;
+      text-align: center;
+      box-shadow: 0 16px 36px -8px rgba(15, 41, 66, 0.28), inset 0 1px 1px rgba(255, 255, 255, 0.45);
+      border: 1.5px solid rgba(255, 255, 255, 0.35);
+      margin-bottom: 14px;
+      position: relative;
+    }
+
+    .theme-toggle-btn {
+      position: absolute;
+      top: 14px;
+      right: 14px;
+      width: 42px;
+      height: 42px;
+      border-radius: 50%;
+      border: 1.5px solid rgba(255, 255, 255, 0.45);
+      background: rgba(255, 255, 255, 0.18);
+      backdrop-filter: blur(14px);
+      color: #fff;
+      font-size: 18px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      touch-action: manipulation;
+      transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.2s;
+    }
+    .theme-toggle-btn:active {
+      transform: scale(0.88);
+      background: rgba(255, 255, 255, 0.32);
+    }
+
+    .header h1 {
+      font-size: 19px;
+      font-weight: 800;
+      letter-spacing: 0.3px;
+      line-height: 1.35;
+      padding: 0 34px;
+    }
+    .header p {
+      font-size: 12.5px;
+      color: #BAE6FD;
+      margin-top: 5px;
+      font-weight: 500;
+      line-height: 1.4;
+    }
+    .session-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(255, 255, 255, 0.18);
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      padding: 5px 14px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      color: #E0F2FE;
+      margin-top: 10px;
+      letter-spacing: 0.4px;
+    }
+
+    /* Main Form Card */
+    .card {
+      background: var(--glass-bg);
+      backdrop-filter: blur(28px) saturate(190%);
+      -webkit-backdrop-filter: blur(28px) saturate(190%);
+      border-radius: 26px;
+      padding: 22px 18px;
+      box-shadow: var(--glass-shadow);
+      border-top: 1.5px solid var(--glass-border-top);
+      border-left: 1.2px solid var(--glass-border-top);
+      border-right: 1px solid var(--glass-border-side);
+      border-bottom: 1px solid var(--glass-border-side);
+      margin-bottom: 16px;
+      transition: background 0.35s ease, box-shadow 0.35s ease;
+    }
+
+    .card-title {
+      font-size: 16.5px;
+      font-weight: 800;
+      color: var(--text-main);
+      margin-bottom: 16px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .form-group {
+      margin-bottom: 14px;
+    }
+    label {
+      display: block;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text-main);
+      margin-bottom: 6px;
+    }
+    .required {
+      color: var(--error);
+      margin-left: 2px;
+    }
+
+    /* Form Controls with iOS 16px font-size to prevent automatic zoom */
+    input, select {
+      width: 100%;
+      height: 48px;
+      padding: 12px 14px;
+      border: 1.5px solid var(--border-subtle);
+      border-radius: 14px;
+      font-size: 16px;
+      color: var(--text-main);
+      background: var(--glass-input);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+      transition: border-color 0.2s, box-shadow 0.2s, background 0.25s;
+      outline: none;
+      touch-action: manipulation;
+    }
+    input::placeholder {
+      color: var(--text-muted);
+      opacity: 0.8;
+      font-size: 14.5px;
+    }
+    input:focus, select:focus {
+      border-color: var(--input-border-focus);
+      box-shadow: 0 0 0 3px var(--focus-ring);
+    }
+
+    /* Dropdown Options Explicit Styling */
+    select option {
+      background-color: var(--glass-elevated);
+      color: var(--text-main);
+      font-size: 15px;
+      padding: 10px;
+    }
+    [data-theme="dark"] select option {
+      background-color: #1E293B;
+      color: #F8FAFC;
+    }
+    [data-theme="light"] select option {
+      background-color: #FFFFFF;
+      color: #0F172A;
+    }
+
+    /* Country Code & Phone Layout */
+    .phone-row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    .phone-row select {
+      flex: 0 0 130px;
+      max-width: 130px;
+      font-size: 14px;
+      padding: 12px 8px;
+    }
+    .phone-row input {
+      flex: 1;
+      min-width: 0;
+    }
+
+    /* Visit Type Selection: BUTTONS ONLY (no dropdown) */
+    .visit-type-row {
+      display: flex;
+      gap: 8px;
+      padding: 4px;
+      border-radius: 16px;
+      background: var(--chip-bg);
+      border: 1.2px solid var(--border-subtle);
+    }
+    .visit-chip {
+      flex: 1;
+      min-height: 46px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      border: 1.2px solid transparent;
+      background: transparent;
+      color: var(--text-main);
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      touch-action: manipulation;
+      transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.2s, color 0.2s, box-shadow 0.2s;
+    }
+    .visit-chip:active {
+      transform: scale(0.96);
+    }
+    .visit-chip.active {
+      background: var(--pill-grad);
+      color: #ffffff;
+      border-color: rgba(125, 211, 252, 0.75);
+      box-shadow: 0 6px 16px rgba(2, 132, 199, 0.30), inset 0 1px 1px rgba(255, 255, 255, 0.45);
+    }
+
+    /* Safety & QHSE Section */
+    .qhse-card {
+      background: var(--chip-bg);
+      border: 1.2px solid rgba(2, 132, 199, 0.30);
+      border-radius: 16px;
+      overflow: hidden;
+      margin: 14px 0 12px;
+      transition: border-color 0.2s;
+    }
+    .qhse-header {
+      padding: 12px 14px;
+      background: rgba(2, 132, 199, 0.08);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      cursor: pointer;
+      user-select: none;
+      touch-action: manipulation;
+    }
+    .qhse-header:active {
+      background: rgba(2, 132, 199, 0.16);
+    }
+    .qhse-body {
+      padding: 14px;
+      font-size: 12.5px;
+      color: var(--text-main);
+      line-height: 1.55;
+      border-top: 1px solid var(--border-subtle);
+    }
+    .qhse-list {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+    }
+    .qhse-list li {
+      padding: 5px 0;
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+    }
+
+    .safety-box {
+      background: rgba(2, 132, 199, 0.08);
+      border: 1.2px solid rgba(56, 189, 248, 0.35);
+      border-radius: 14px;
+      padding: 12px;
+      margin: 10px 0 16px;
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+      cursor: pointer;
+    }
+    .safety-box input[type="checkbox"] {
+      width: 22px;
+      height: 22px;
+      margin-top: 1px;
+      accent-color: var(--primary-accent);
+      flex-shrink: 0;
+      cursor: pointer;
+    }
+    .safety-box label {
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--text-main);
+      line-height: 1.45;
+      margin: 0;
+      cursor: pointer;
+    }
+
+    /* Submit Button */
+    .btn-submit {
+      width: 100%;
+      min-height: 52px;
+      padding: 14px 18px;
+      background: var(--pill-grad);
+      color: #ffffff;
+      font-size: 15.5px;
+      font-weight: 800;
+      border: 1.2px solid rgba(125, 211, 252, 0.65);
+      border-radius: 16px;
+      cursor: pointer;
+      box-shadow: 0 10px 24px rgba(2, 132, 199, 0.32), inset 0 1px 1px rgba(255, 255, 255, 0.45);
+      touch-action: manipulation;
+      transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.2s;
+    }
+    .btn-submit:active {
+      transform: scale(0.97);
+    }
+    .btn-submit:disabled {
+      opacity: 0.65;
+      cursor: not-allowed;
+    }
+
+    .status-alert {
+      display: none;
+      padding: 12px 14px;
+      border-radius: 14px;
+      margin-bottom: 14px;
+      font-size: 13px;
+      font-weight: 600;
+      line-height: 1.4;
+      backdrop-filter: blur(16px);
+    }
+    .status-alert.error {
+      display: block;
+      background: rgba(239, 68, 68, 0.16);
+      color: var(--error);
+      border: 1px solid rgba(239, 68, 68, 0.4);
+    }
+
+    /* Confirmation Modal Card */
+    .success-modal {
+      display: none;
+      background: var(--glass-elevated);
+      backdrop-filter: blur(28px) saturate(190%);
+      -webkit-backdrop-filter: blur(28px) saturate(190%);
+      border-radius: 26px;
+      padding: 24px 20px;
+      text-align: center;
+      border: 1.5px solid var(--success);
+      box-shadow: var(--glass-shadow);
+      animation: popSpring 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+    @keyframes popSpring {
+      0% { opacity: 0; transform: scale(0.92) translateY(10px); }
+      100% { opacity: 1; transform: scale(1) translateY(0); }
+    }
+    .badge-icon {
+      font-size: 46px;
+      margin-bottom: 6px;
+    }
+    .badge-pass {
+      background: var(--chip-bg);
+      border: 1.5px dashed var(--primary-accent);
+      border-radius: 16px;
+      padding: 16px;
+      margin: 16px 0;
+      text-align: left;
+    }
+    .badge-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 13px;
+      padding: 6px 0;
+      border-top: 1px solid var(--border-subtle);
+    }
+    .badge-row span {
+      color: var(--text-muted);
+    }
+    .badge-row b {
+      color: var(--text-main);
+    }
+
+    .portal-gate-card {
+      background: var(--glass-elevated);
+      backdrop-filter: blur(28px) saturate(190%);
+      -webkit-backdrop-filter: blur(28px) saturate(190%);
+      border-radius: 26px;
+      padding: 28px 20px;
+      text-align: center;
+      box-shadow: var(--glass-shadow);
+      border-top: 1.5px solid var(--glass-border-top);
+      border-left: 1.2px solid var(--glass-border-top);
+      border-right: 1px solid var(--glass-border-side);
+      border-bottom: 1px solid var(--glass-border-side);
+      margin-bottom: 16px;
+      animation: popSpring 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+    .portal-gate-card.blocked {
+      border: 1.5px solid var(--error);
+    }
+    .portal-gate-icon {
+      font-size: 44px;
+      margin-bottom: 10px;
+    }
+    .portal-gate-title {
+      font-size: 19px;
+      font-weight: 800;
+      color: var(--text-main);
+      margin-bottom: 8px;
+    }
+    .portal-gate-card.blocked .portal-gate-title {
+      color: var(--error);
+    }
+    .portal-gate-message {
+      font-size: 13.5px;
+      color: var(--text-muted);
+      line-height: 1.55;
+      margin-bottom: 14px;
+    }
+    .portal-spinner {
+      width: 34px;
+      height: 34px;
+      margin: 0 auto 14px;
+      border-radius: 50%;
+      border: 3px solid rgba(2, 132, 199, 0.2);
+      border-top-color: var(--primary-accent);
+      animation: portalSpin 0.85s linear infinite;
+    }
+    @keyframes portalSpin {
+      to { transform: rotate(360deg); }
+    }
+
+    .footer {
+      text-align: center;
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-top: 16px;
+      padding-bottom: 24px;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="aurora-canvas">
+    <div class="aurora-orb orb-1"></div>
+    <div class="aurora-orb orb-2"></div>
+    <div class="aurora-orb orb-3"></div>
+  </div>
+
+  <div class="container">
+    <!-- Header without company logo as requested -->
+    <div class="header">
+      <button type="button" class="theme-toggle-btn" id="themeToggleBtn" title="Switch Light / Dark Mode">🌙</button>
+      <h1 id="branchTitle">SAIT Group — Visitor Check-In</h1>
+      <p id="branchLocation">Marine, Oil &amp; Gas Engineering Services</p>
+      <div class="session-pill" id="sessionPill">
+        <span id="sessionDot">🟡</span>
+        <span id="sessionText">VERIFYING QR SESSION...</span>
+      </div>
+    </div>
+
+    <div class="status-alert error" id="alertBox"></div>
+
+    <!-- Live QR Session Verification Gate -->
+    <div class="portal-gate-card" id="portalVerifyingCard">
+      <div class="portal-spinner"></div>
+      <div class="portal-gate-title">Verifying Kiosk QR Session</div>
+      <p class="portal-gate-message" style="margin-bottom: 0;">
+        Checking that your scanned QR code matches an active reception kiosk terminal...
+      </p>
+    </div>
+
+    <!-- Locked / Expired / Direct-Access Blocked Card -->
+    <div class="portal-gate-card blocked" id="portalBlockedCard" style="display: none;">
+      <div class="portal-gate-icon">🔒</div>
+      <div class="portal-gate-title" id="blockedTitle">QR Scan Required</div>
+      <p class="portal-gate-message" id="blockedMessage">
+        This web portal only works when you scan the live QR code displayed on the reception kiosk screen.
+      </p>
+      <button type="button" class="btn-submit" id="retryVerifyBtn" style="display: none; font-size: 14px; min-height: 46px;">
+        Retry Verification
+      </button>
+    </div>
+
+    <div class="card" id="formCard" style="display: none;">
+      <div class="card-title">
+        <span>📋</span>
+        <span>Visitor Entry Details</span>
+      </div>
+      <form id="checkInForm">
+        <div class="form-group">
+          <label for="fullName">Full Name <span class="required">*</span></label>
+          <input type="text" id="fullName" placeholder="e.g. David Miller" autocomplete="name" required>
+        </div>
+
+        <div class="form-group">
+          <label for="email">Email ID <span class="required">*</span> <small style="color: var(--text-muted); font-weight: normal;">(Pass &amp; safety rules copy)</small></label>
+          <input type="email" id="email" placeholder="e.g. david.miller@example.com" autocomplete="email" required>
+        </div>
+
+        <div class="form-group">
+          <label for="mobileNumber">Mobile Number <span class="required">*</span></label>
+          <div class="phone-row">
+            <select id="countryCode">
+              <option value="+971" selected>🇦🇪 UAE (+971)</option>
+              <option value="+966">🇸🇦 KSA (+966)</option>
+              <option value="+974">🇶🇦 Qatar (+974)</option>
+              <option value="+965">🇰🇼 Kuwait (+965)</option>
+              <option value="+968">🇴🇲 Oman (+968)</option>
+              <option value="+973">🇧🇭 Bahrain (+973)</option>
+              <option value="+91">🇮🇳 India (+91)</option>
+              <option value="+32">🇧🇪 Belgium (+32)</option>
+              <option value="+44">🇬🇧 UK (+44)</option>
+              <option value="+213">🇩🇿 Algeria (+213)</option>
+              <option value="+1">🇨🇦 Canada (+1)</option>
+              <option value="+1">🇺🇸 USA (+1)</option>
+              <option value="+93">🇦🇫 Afghanistan (+93)</option>
+              <option value="+355">🇦🇱 Albania (+355)</option>
+              <option value="+376">🇦🇩 Andorra (+376)</option>
+              <option value="+244">🇦🇴 Angola (+244)</option>
+              <option value="+54">🇦🇷 Argentina (+54)</option>
+              <option value="+374">🇦🇲 Armenia (+374)</option>
+              <option value="+61">🇦🇺 Australia (+61)</option>
+              <option value="+43">🇦🇹 Austria (+43)</option>
+              <option value="+994">🇦🇿 Azerbaijan (+994)</option>
+              <option value="+1-242">🇧🇸 Bahamas (+1-242)</option>
+              <option value="+880">🇧🇩 Bangladesh (+880)</option>
+              <option value="+375">🇧🇾 Belarus (+375)</option>
+              <option value="+501">🇧🇿 Belize (+501)</option>
+              <option value="+229">🇧🇯 Benin (+229)</option>
+              <option value="+975">🇧🇹 Bhutan (+975)</option>
+              <option value="+591">🇧🇴 Bolivia (+591)</option>
+              <option value="+387">🇧🇦 Bosnia (+387)</option>
+              <option value="+267">🇧🇼 Botswana (+267)</option>
+              <option value="+55">🇧🇷 Brazil (+55)</option>
+              <option value="+673">🇧🇳 Brunei (+673)</option>
+              <option value="+359">🇧🇬 Bulgaria (+359)</option>
+              <option value="+226">🇧🇫 Burkina Faso (+226)</option>
+              <option value="+257">🇧🇮 Burundi (+257)</option>
+              <option value="+855">🇰🇭 Cambodia (+855)</option>
+              <option value="+237">🇨🇲 Cameroon (+237)</option>
+              <option value="+238">🇨🇻 Cape Verde (+238)</option>
+              <option value="+236">🇨🇫 Central African Rep. (+236)</option>
+              <option value="+235">🇹🇩 Chad (+235)</option>
+              <option value="+56">🇨🇱 Chile (+56)</option>
+              <option value="+86">🇨🇳 China (+86)</option>
+              <option value="+57">🇨🇴 Colombia (+57)</option>
+              <option value="+269">🇰🇲 Comoros (+269)</option>
+              <option value="+242">🇨🇬 Congo (+242)</option>
+              <option value="+506">🇨🇷 Costa Rica (+506)</option>
+              <option value="+385">🇭🇷 Croatia (+385)</option>
+              <option value="+53">🇨🇺 Cuba (+53)</option>
+              <option value="+357">🇨🇾 Cyprus (+357)</option>
+              <option value="+420">🇨🇿 Czechia (+420)</option>
+              <option value="+45">🇩🇰 Denmark (+45)</option>
+              <option value="+253">🇩🇯 Djibouti (+253)</option>
+              <option value="+1-809">🇩🇴 Dominican Rep. (+1-809)</option>
+              <option value="+593">🇪🇨 Ecuador (+593)</option>
+              <option value="+20">🇪🇬 Egypt (+20)</option>
+              <option value="+503">🇸🇻 El Salvador (+503)</option>
+              <option value="+240">🇬🇶 Equatorial Guinea (+240)</option>
+              <option value="+291">🇪🇷 Eritrea (+291)</option>
+              <option value="+372">🇪🇪 Estonia (+372)</option>
+              <option value="+251">🇪🇹 Ethiopia (+251)</option>
+              <option value="+679">🇫🇯 Fiji (+679)</option>
+              <option value="+358">🇫🇮 Finland (+358)</option>
+              <option value="+33">🇫🇷 France (+33)</option>
+              <option value="+241">🇬🇦 Gabon (+241)</option>
+              <option value="+220">🇬🇲 Gambia (+220)</option>
+              <option value="+995">🇬🇪 Georgia (+995)</option>
+              <option value="+49">🇩🇪 Germany (+49)</option>
+              <option value="+233">🇬🇭 Ghana (+233)</option>
+              <option value="+30">🇬🇷 Greece (+30)</option>
+              <option value="+502">🇬🇹 Guatemala (+502)</option>
+              <option value="+224">🇬🇳 Guinea (+224)</option>
+              <option value="+592">🇬🇾 Guyana (+592)</option>
+              <option value="+509">🇭🇹 Haiti (+509)</option>
+              <option value="+504">🇭🇳 Honduras (+504)</option>
+              <option value="+852">🇭🇰 Hong Kong (+852)</option>
+              <option value="+36">🇭🇺 Hungary (+36)</option>
+              <option value="+354">🇮🇸 Iceland (+354)</option>
+              <option value="+62">🇮🇩 Indonesia (+62)</option>
+              <option value="+98">🇮🇷 Iran (+98)</option>
+              <option value="+964">🇮🇶 Iraq (+964)</option>
+              <option value="+353">🇮🇪 Ireland (+353)</option>
+              <option value="+39">🇮🇹 Italy (+39)</option>
+              <option value="+225">🇨🇮 Ivory Coast (+225)</option>
+              <option value="+1-876">🇯🇲 Jamaica (+1-876)</option>
+              <option value="+81">🇯🇵 Japan (+81)</option>
+              <option value="+962">🇯🇴 Jordan (+962)</option>
+              <option value="+7">🇰🇿 Kazakhstan (+7)</option>
+              <option value="+254">🇰🇪 Kenya (+254)</option>
+              <option value="+82">🇰🇷 South Korea (+82)</option>
+              <option value="+996">🇰🇬 Kyrgyzstan (+996)</option>
+              <option value="+856">🇱🇦 Laos (+856)</option>
+              <option value="+371">🇱🇻 Latvia (+371)</option>
+              <option value="+961">🇱🇧 Lebanon (+961)</option>
+              <option value="+266">🇱🇸 Lesotho (+266)</option>
+              <option value="+231">🇱🇷 Liberia (+231)</option>
+              <option value="+218">🇱🇾 Libya (+218)</option>
+              <option value="+423">🇱🇮 Liechtenstein (+423)</option>
+              <option value="+370">🇱🇹 Lithuania (+370)</option>
+              <option value="+352">🇱🇺 Luxembourg (+352)</option>
+              <option value="+853">🇲🇴 Macau (+853)</option>
+              <option value="+261">🇲🇬 Madagascar (+261)</option>
+              <option value="+265">🇲🇼 Malawi (+265)</option>
+              <option value="+60">🇲🇾 Malaysia (+60)</option>
+              <option value="+960">🇲🇻 Maldives (+960)</option>
+              <option value="+223">🇲🇱 Mali (+223)</option>
+              <option value="+356">🇲🇹 Malta (+356)</option>
+              <option value="+222">🇲🇷 Mauritania (+222)</option>
+              <option value="+230">🇲🇺 Mauritius (+230)</option>
+              <option value="+52">🇲🇽 Mexico (+52)</option>
+              <option value="+373">🇲🇩 Moldova (+373)</option>
+              <option value="+377">🇲🇨 Monaco (+377)</option>
+              <option value="+976">🇲🇳 Mongolia (+976)</option>
+              <option value="+382">🇲🇪 Montenegro (+382)</option>
+              <option value="+212">🇲🇦 Morocco (+212)</option>
+              <option value="+258">🇲🇿 Mozambique (+258)</option>
+              <option value="+95">🇲🇲 Myanmar (+95)</option>
+              <option value="+264">🇳🇦 Namibia (+264)</option>
+              <option value="+977">🇳🇵 Nepal (+977)</option>
+              <option value="+31">🇳🇱 Netherlands (+31)</option>
+              <option value="+64">🇳🇿 New Zealand (+64)</option>
+              <option value="+505">🇳🇮 Nicaragua (+505)</option>
+              <option value="+227">🇳🇪 Niger (+227)</option>
+              <option value="+234">🇳🇬 Nigeria (+234)</option>
+              <option value="+389">🇲🇰 North Macedonia (+389)</option>
+              <option value="+47">🇳🇴 Norway (+47)</option>
+              <option value="+92">🇵🇰 Pakistan (+92)</option>
+              <option value="+970">🇵🇸 Palestine (+970)</option>
+              <option value="+507">🇵🇦 Panama (+507)</option>
+              <option value="+675">🇵🇬 Papua New Guinea (+675)</option>
+              <option value="+595">🇵🇾 Paraguay (+595)</option>
+              <option value="+51">🇵🇪 Peru (+51)</option>
+              <option value="+63">🇵🇭 Philippines (+63)</option>
+              <option value="+48">🇵🇱 Poland (+48)</option>
+              <option value="+351">🇵🇹 Portugal (+351)</option>
+              <option value="+40">🇷🇴 Romania (+40)</option>
+              <option value="+7">🇷🇺 Russia (+7)</option>
+              <option value="+250">🇷🇼 Rwanda (+250)</option>
+              <option value="+221">🇸🇳 Senegal (+221)</option>
+              <option value="+381">🇷🇸 Serbia (+381)</option>
+              <option value="+248">🇸🇨 Seychelles (+248)</option>
+              <option value="+232">🇸🇱 Sierra Leone (+232)</option>
+              <option value="+65">🇸🇬 Singapore (+65)</option>
+              <option value="+421">🇸🇰 Slovakia (+421)</option>
+              <option value="+386">🇸🇮 Slovenia (+386)</option>
+              <option value="+252">🇸🇴 Somalia (+252)</option>
+              <option value="+27">🇿🇦 South Africa (+27)</option>
+              <option value="+211">🇸🇸 South Sudan (+211)</option>
+              <option value="+34">🇪🇸 Spain (+34)</option>
+              <option value="+94">🇱🇰 Sri Lanka (+94)</option>
+              <option value="+249">🇸🇩 Sudan (+249)</option>
+              <option value="+597">🇸🇷 Suriname (+597)</option>
+              <option value="+46">🇸🇪 Sweden (+46)</option>
+              <option value="+41">🇨🇭 Switzerland (+41)</option>
+              <option value="+963">🇸🇾 Syria (+963)</option>
+              <option value="+886">🇹🇼 Taiwan (+886)</option>
+              <option value="+992">🇹🇯 Tajikistan (+992)</option>
+              <option value="+255">🇹🇿 Tanzania (+255)</option>
+              <option value="+66">🇹🇭 Thailand (+66)</option>
+              <option value="+228">🇹🇬 Togo (+228)</option>
+              <option value="+1-868">🇹🇹 Trinidad &amp; Tobago (+1-868)</option>
+              <option value="+216">🇹🇳 Tunisia (+216)</option>
+              <option value="+90">🇹🇷 Turkey (+90)</option>
+              <option value="+993">🇹🇲 Turkmenistan (+993)</option>
+              <option value="+256">🇺🇬 Uganda (+256)</option>
+              <option value="+380">🇺🇦 Ukraine (+380)</option>
+              <option value="+598">🇺🇾 Uruguay (+598)</option>
+              <option value="+998">🇺🇿 Uzbekistan (+998)</option>
+              <option value="+58">🇻🇪 Venezuela (+58)</option>
+              <option value="+84">🇻🇳 Vietnam (+84)</option>
+              <option value="+967">🇾🇪 Yemen (+967)</option>
+              <option value="+260">🇿🇲 Zambia (+260)</option>
+              <option value="+263">🇿🇼 Zimbabwe (+263)</option>
+            </select>
+            <input type="tel" id="mobileNumber" placeholder="50 123 4567" autocomplete="tel-national" required>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="companyName">Company / Organization <span class="required">*</span></label>
+          <input type="text" id="companyName" placeholder="e.g. PetroTech International" autocomplete="organization" required>
+        </div>
+
+        <!-- Type of Visit selection: ONLY BUTTONS (as requested) -->
+        <div class="form-group">
+          <label>Type of Visit <span class="required">*</span></label>
+          <input type="hidden" id="visitType" value="Walk-In" required>
+          <div class="visit-type-row">
+            <button type="button" class="visit-chip active" id="chipWalkIn">
+              <span id="iconWalkIn">✓</span>
+              <span>Walk-In</span>
+            </button>
+            <button type="button" class="visit-chip" id="chipAppointment">
+              <span id="iconAppointment" style="display:none;">✓</span>
+              <span>Appointment</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="department">Department to Visit <span class="required">*</span></label>
+          <select id="department">
+            <option value="PROJECTS" selected>PROJECTS</option>
+            <option value="QHSE">QHSE (Safety &amp; Environment)</option>
+            <option value="SALES &amp; MARKETING">SALES &amp; MARKETING</option>
+            <option value="OPERATIONS">OPERATIONS</option>
+            <option value="FINANCE">FINANCE</option>
+            <option value="MANAGEMENT">MANAGEMENT</option>
+            <option value="PROCUREMENT">PROCUREMENT &amp; LOGISTICS</option>
+            <option value="HUMAN RESOURCES">HUMAN RESOURCES</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label for="purpose">Purpose of Visit <span class="required">*</span></label>
+          <select id="purpose">
+            <option value="Meeting" selected>Meeting</option>
+            <option value="Inspection">Inspection</option>
+            <option value="Resume Submission">Resume Submission</option>
+            <option value="Interview">Interview</option>
+            <option value="Factory Visit">Factory Visit</option>
+            <option value="Material Delivery">Material Delivery</option>
+            <option value="Technical Audit">Technical Audit &amp; Review</option>
+            <option value="Maintenance / Service">Maintenance &amp; Contractor Work</option>
+            <option value="Other">Other</option>
+          </select>
+        </div>
+
+        <div class="form-group" id="customPurposeGroup" style="display: none;">
+          <label for="customPurpose">Specify Other Purpose <span class="required">*</span></label>
+          <input type="text" id="customPurpose" placeholder="Describe reason for visit">
+        </div>
+
+        <div class="form-group">
+          <label for="personToMeet">Person to Meet (Optional)</label>
+          <input type="text" id="personToMeet" placeholder="Host name or employee to see">
+        </div>
+
+        <!-- Safety & QHSE Section in Web Form (Dynamically synced per Branch) -->
+        <div class="qhse-card">
+          <div class="qhse-header" id="qhseHeader">
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <span style="font-size: 18px;">🛡️</span>
+              <div>
+                <div id="qhseHeaderTitle" style="font-size: 13px; font-weight: 800; color: var(--text-main);">Safety &amp; QHSE Guidelines</div>
+                <div style="font-size: 11px; color: var(--text-muted);">Review mandatory facility rules &amp; PPE policy</div>
+              </div>
+            </div>
+            <span id="qhseArrow" style="font-size: 12px; color: var(--primary-accent); font-weight: bold;">▲</span>
+          </div>
+          <div id="qhseBody" class="qhse-body" style="display: block;">
+            <ul class="qhse-list" id="qhseRulesList">
+              <li><span>🦺</span> <span><b>Mandatory PPE:</b> Safety footwear, high-vis vest and eye protection required in workshop and yard areas.</span></li>
+              <li><span>🚶</span> <span><b>Accompanied Access:</b> Visitors must remain accompanied by their host in operational zones.</span></li>
+              <li><span>📵</span> <span><b>Photography:</b> Unauthorized photography or recording is strictly prohibited.</span></li>
+              <li><span>🚨</span> <span><b>Emergency &amp; Evacuation:</b> In case of fire alarm, proceed calmly via green exit signage to <b>Assembly Point</b>.</span></li>
+            </ul>
+            <ul class="qhse-list" style="margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--border-glass);">
+              <li id="qhseContactRow"><span>👷</span> <span><b>Safety Contact:</b> <span id="qhseContactName">QHSE Officer / Security Desk</span></span></li>
+              <li id="qhseHelplineRow"><span>📞</span> <span><b>Emergency Helpline:</b> <a id="qhseHelplineLink" href="tel:+97148830000" style="color: var(--primary-accent); text-decoration: none; font-weight: 700;">+971 4 883 0000 / Security Control Ext. 101 / Emergency: 999</a></span></li>
+            </ul>
+            <!-- Optional Emergency Exit & Evacuation Drawing (Shown only if admin added an image for this branch) -->
+            <div id="qhseExitDrawingBox" style="display: none; margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--border-glass);">
+              <div style="font-size: 11.5px; font-weight: 800; color: var(--text-main); margin-bottom: 6px;">🗺️ Emergency Exit &amp; Evacuation Drawing</div>
+              <img id="qhseExitDrawingImg" src="" alt="Emergency Exit Plan" style="width: 100%; max-height: 220px; object-fit: contain; border-radius: 10px; border: 1px solid var(--border-glass); background: rgba(15, 23, 42, 0.06);" />
+            </div>
+          </div>
+        </div>
+
+        <div class="safety-box" id="safetyBox">
+          <input type="checkbox" id="safetyAgree" required checked>
+          <label for="safetyAgree" id="safetyAgreeLabel">
+            I confirm that I have read and agree to comply with <b>SAIT Group QHSE Safety Guidelines</b>, wear required PPE, and follow safety protocols.
+          </label>
+        </div>
+
+        <button type="submit" class="btn-submit" id="submitBtn">
+          Complete Check-In &amp; Sync to Kiosk
+        </button>
+      </form>
+    </div>
+
+    <!-- Confirmation Modal Card -->
+    <div class="success-modal" id="successCard">
+      <div class="badge-icon">✅</div>
+      <h2 style="color: var(--success); font-size: 22px; font-weight: 800;">Registration Confirmed!</h2>
+      <p style="font-size: 13px; color: var(--text-muted); margin-top: 4px;">
+        Your visitor details have been synchronized in real-time to the kiosk terminal screen.
+      </p>
+
+      <div class="badge-pass">
+        <div class="badge-row" style="border-top: none;"><span>Visitor Name:</span> <b id="displayVisitorName">David Miller</b></div>
+        <div class="badge-row"><span>Company:</span> <b id="displayCompany">PetroTech International</b></div>
+        <div class="badge-row"><span>Type of Visit:</span> <b id="displayVisitType">Walk-In</b></div>
+        <div class="badge-row"><span>Department:</span> <b id="displayDept">PROJECTS</b></div>
+        <div class="badge-row"><span>Purpose:</span> <b id="displayPurpose">Meeting</b></div>
+        <div class="badge-row"><span>Host Person:</span> <b id="displayHost">Reception Desk</b></div>
+        <div class="badge-row"><span>Registration Date &amp; Time:</span> <b id="displayTime">Just now</b></div>
+        <div class="badge-row"><span>Status:</span> <b style="color: var(--success);">ACTIVE ON PREMISES</b></div>
+      </div>
+
+      <div style="background: rgba(30, 90, 180, 0.08); border: 1px solid var(--border-glass); border-radius: 12px; padding: 12px 14px; margin: 14px 0; text-align: left;">
+        <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 5px;">
+          <span style="font-size: 16px;">🎟️</span>
+          <b style="font-size: 13px; color: var(--primary-accent);">Official Pass Series &amp; Email Confirmation</b>
+        </div>
+        <p style="font-size: 12.5px; color: var(--text-main); line-height: 1.45; margin: 0;">
+          Your official Visitor Pass number is generated in sequence by the <b>Kiosk Terminal</b> and dispatched to your email address. Please proceed to the kiosk screen or reception desk!
+        </p>
+      </div>
+
+      <div style="background: rgba(16, 185, 129, 0.10); border: 1px solid rgba(16, 185, 129, 0.35); border-radius: 12px; padding: 11px 14px; font-size: 12.5px; color: var(--text-main); font-weight: 600;">
+        🔒 This one-time QR check-in link is now closed. Please scan a new QR code at the kiosk for any future visit.
+      </div>
+    </div>
+
+    <div class="footer">
+      <p>© 2026 SAIT Pass+</p>
+      <p style="font-size: 11px; margin-top: 4px; opacity: 0.8;">• Online Visitor Registration Portal •</p>
+    </div>
+  </div>
+
+  <!-- Main Logic & Real-Time Sync -->
+  <script type="module">
+
+    // Theme Switcher Logic
+    function updateThemeUI(theme) {
+      document.documentElement.setAttribute('data-theme', theme);
+      try {
+        localStorage.setItem('sait_liquid_theme', theme);
+      } catch (e) {}
+      var btn = document.getElementById('themeToggleBtn');
+      if (btn) {
+        btn.innerText = theme === 'dark' ? '☀️' : '🌙';
+      }
+    }
+
+    var currentTheme = document.documentElement.getAttribute('data-theme') || 'light';
+    updateThemeUI(currentTheme);
+
+    window.toggleLiquidTheme = function() {
+      var active = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+      var next = active === 'dark' ? 'light' : 'dark';
+      updateThemeUI(next);
+    };
+
+    var themeBtn = document.getElementById('themeToggleBtn');
+    if (themeBtn) {
+      themeBtn.addEventListener('click', window.toggleLiquidTheme);
+    }
+
+    // Collapsible QHSE Guidelines
+    window.toggleQhseGuidelines = function() {
+      var body = document.getElementById('qhseBody');
+      var arrow = document.getElementById('qhseArrow');
+      if (!body) return;
+      if (body.style.display === 'none') {
+        body.style.display = 'block';
+        if (arrow) arrow.innerText = '▲';
+      } else {
+        body.style.display = 'none';
+        if (arrow) arrow.innerText = '▼';
+      }
+    };
+
+    var qhseHdr = document.getElementById('qhseHeader');
+    if (qhseHdr) {
+      qhseHdr.addEventListener('click', window.toggleQhseGuidelines);
+    }
+
+    // Branch Directory Registry
+    var BRANCH_REGISTRY = {
+      'BSST-DXB': { name: 'BSS Tech / BSMC - Dubai', city: 'Dubai', location: 'Engineering & Corrosion Control, Dubai', countryCode: '+971', depts: ['PROJECTS', 'QHSE', 'SALES & MARKETING', 'FINANCE', 'MANAGEMENT', 'OPERATIONS'] },
+      'SAIT-DXB': { name: 'Sait FZCO - Dubai', city: 'Dubai', location: 'Industrial Free Zone Facility, Dubai', countryCode: '+971', depts: ['PROJECTS', 'QHSE', 'SALES & MARKETING', 'FINANCE', 'MANAGEMENT', 'MAINTENANCE'] },
+      'BSST-AUH': { name: 'BSS Tech - Abu Dhabi', city: 'Abu Dhabi', location: 'Cathodic Protection & Inspection, Abu Dhabi', countryCode: '+971', depts: ['PROJECTS', 'QHSE', 'COMMERCIAL', 'FINANCE', 'MANAGEMENT', 'ENGINEERING'] },
+      'SSEC-AUH': { name: 'SSEC - Abu Dhabi', city: 'Abu Dhabi', location: 'Specialized Engineering Services, Abu Dhabi', countryCode: '+971', depts: ['OPERATIONS', 'QHSE', 'PROJECTS', 'PROCUREMENT', 'MANAGEMENT', 'MAINTENANCE'] },
+      'SSMI-AUH': { name: 'SSMI - Abu Dhabi', city: 'Abu Dhabi', location: 'Manufacturing & Industrial Support, Abu Dhabi', countryCode: '+971', depts: ['PRODUCTION', 'QHSE', 'LOGISTICS', 'FINANCE', 'MANAGEMENT', 'QUALITY CONTROL'] },
+      '3E-RAK':   { name: '3E - RAK', city: 'Ras Al Khaimah', location: 'Northern Emirates Engineering Branch, Ras Al Khaimah', countryCode: '+971', depts: ['PROJECTS', 'QHSE', 'TECHNICAL SERVICES', 'FINANCE', 'MANAGEMENT', 'WORKSHOP'] }
+    };
+
+    // Parse Query Params (Never synthesize a default session or tenant; live QR scan is required)
+    var urlParams = new URLSearchParams(window.location.search);
+    var rawBranchCode = (urlParams.get('branch') || '').trim().toUpperCase();
+    var matchedBranch = rawBranchCode ? (BRANCH_REGISTRY[rawBranchCode] || null) : null;
+
+    var branchCode = rawBranchCode || 'SAIT-DXB';
+    var branchName = (urlParams.get('branchName') || (matchedBranch ? matchedBranch.name : 'SAIT Group — Visitor Check-In')).trim();
+    var branchCity = (urlParams.get('city') || (matchedBranch ? matchedBranch.city : '')).trim();
+    var branchLocation = (urlParams.get('location') || (matchedBranch ? matchedBranch.location : (branchCity ? (branchCity + ' Facility') : 'Reception Check-In Portal'))).trim();
+    var sessionId = (urlParams.get('session') || '').trim();
+    var countryCodeParam = urlParams.get('countryCode') || (matchedBranch ? matchedBranch.countryCode : '+971');
+    var deptsParam = urlParams.get('depts');
+    var helplineParam = urlParams.get('helpline') || '';
+    var contactParam = urlParams.get('contact') || '';
+    var safetyParam = urlParams.get('safety') || '';
+    var tenantUid = (urlParams.get('tenant') || '').trim();
+    var SESSION_TOKEN_REGEX = /^KS-[A-Z0-9-]+-T[A-Z0-9]+-[A-F0-9]{8,}$/i;
+    var USED_SESSIONS_STORAGE_KEY = 'sait_used_qr_sessions';
+    var isPortalVerified = false;
+    var isPortalBlocked = false;
+    var isPortalSubmitted = false;
+    var livePollTimer = null;
+
+    // Helper to dynamically render branch-specific Safety & QHSE Info
+    function renderBranchSafetyInfo(guidelinesText, helplineText, contactNameText, exitDrawingUri, activeBranchTitle) {
+      var hdrEl = document.getElementById('qhseHeaderTitle');
+      if (hdrEl && activeBranchTitle) {
+        hdrEl.innerText = 'Safety & QHSE Guidelines (' + activeBranchTitle + ')';
+      }
+
+      var agreeLbl = document.getElementById('safetyAgreeLabel');
+      if (agreeLbl && activeBranchTitle) {
+        agreeLbl.textContent = '';
+        agreeLbl.appendChild(document.createTextNode('I confirm that I have read and agree to comply with '));
+        var boldBranch = document.createElement('b');
+        boldBranch.textContent = activeBranchTitle + ' QHSE Safety Guidelines';
+        agreeLbl.appendChild(boldBranch);
+        agreeLbl.appendChild(document.createTextNode(', wear required PPE, and follow safety protocols.'));
+      }
+
+      if (guidelinesText && guidelinesText.trim().length > 0) {
+        var rulesUl = document.getElementById('qhseRulesList');
+        if (rulesUl) {
+          var lines = guidelinesText.split(/\r?\n/).map(function(l) { return l.trim(); }).filter(Boolean);
+          if (lines.length > 0) {
+            rulesUl.innerHTML = '';
+            lines.forEach(function(line) {
+              var cleanLine = line.replace(/^\d+[\.\)]\s*/, '');
+              var lower = cleanLine.toLowerCase();
+              var icon = '🛡️';
+              if (lower.indexOf('ppe') !== -1 || lower.indexOf('helmet') !== -1 || lower.indexOf('shoe') !== -1 || lower.indexOf('vest') !== -1) icon = '🦺';
+              else if (lower.indexOf('walkway') !== -1 || lower.indexOf('accompanied') !== -1 || lower.indexOf('host') !== -1) icon = '🚶';
+              else if (lower.indexOf('smok') !== -1) icon = '🚭';
+              else if (lower.indexOf('photo') !== -1 || lower.indexOf('video') !== -1 || lower.indexOf('camera') !== -1) icon = '📵';
+              else if (lower.indexOf('alarm') !== -1 || lower.indexOf('emergency') !== -1 || lower.indexOf('assembly') !== -1 || lower.indexOf('evacuat') !== -1) icon = '🚨';
+
+              var li = document.createElement('li');
+              var iconSpan = document.createElement('span');
+              iconSpan.textContent = icon;
+              var textSpan = document.createElement('span');
+              textSpan.textContent = cleanLine;
+              li.appendChild(iconSpan);
+              li.appendChild(textSpan);
+              rulesUl.appendChild(li);
+            });
+          }
+        }
+      }
+
+      var contactRow = document.getElementById('qhseContactRow');
+      var contactSpan = document.getElementById('qhseContactName');
+      if (contactRow && contactSpan) {
+        if (contactNameText && contactNameText.trim().length > 0) {
+          contactSpan.textContent = contactNameText.trim();
+          contactRow.style.display = 'flex';
+        } else {
+          contactRow.style.display = 'none';
+        }
+      }
+
+      var helplineLink = document.getElementById('qhseHelplineLink');
+      if (helplineLink && helplineText && helplineText.trim().length > 0) {
+        helplineLink.textContent = helplineText.trim();
+        var dialMatch = helplineText.match(/(\+?\d[\d\s\-]{5,})/);
+        if (dialMatch) {
+          helplineLink.href = 'tel:' + dialMatch[1].replace(/[\s\-]/g, '');
+        }
+      }
+
+      var exitBox = document.getElementById('qhseExitDrawingBox');
+      var exitImg = document.getElementById('qhseExitDrawingImg');
+      if (exitBox && exitImg) {
+        var trimmedUri = (exitDrawingUri || '').trim();
+        var isSafeImageUri = /^https:\/\//i.test(trimmedUri) || /^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(trimmedUri);
+        if (isSafeImageUri) {
+          exitImg.src = trimmedUri;
+          exitBox.style.display = 'block';
+        } else {
+          exitImg.src = '';
+          exitBox.style.display = 'none';
+        }
+      }
+    }
+
+    // Populate Dynamic Branch Data
+    var branchTitleEl = document.getElementById('branchTitle');
+    if (branchTitleEl) branchTitleEl.innerText = branchName;
+
+    var branchLocEl = document.getElementById('branchLocation');
+    if (branchLocEl) branchLocEl.innerText = branchLocation;
+
+    var sessionTextEl = document.getElementById('sessionText');
+    var sessionDotEl = document.getElementById('sessionDot');
+    if (sessionTextEl) {
+      sessionTextEl.innerText = sessionId ? ('VERIFYING: ' + sessionId) : 'QR SCAN REQUIRED';
+    }
+
+    // Initial Safety Info render from URL params
+    renderBranchSafetyInfo(safetyParam, helplineParam, contactParam, '', branchName);
+
+    // Helper to populate Department dropdown
+    function populateDepartmentsDropdown(list) {
+      if (!list || list.length === 0) return;
+      var deptSelect = document.getElementById('department');
+      if (deptSelect) {
+        deptSelect.innerHTML = '';
+        list.forEach(function(d, idx) {
+          var opt = document.createElement('option');
+          opt.value = d;
+          opt.textContent = d;
+          if (idx === 0) opt.selected = true;
+          deptSelect.appendChild(opt);
+        });
+      }
+    }
+
+    var deptList = deptsParam ? deptsParam.split(',').map(function(d) { return d.trim(); }).filter(Boolean) : (matchedBranch ? matchedBranch.depts : null);
+    populateDepartmentsDropdown(deptList);
+
+    // Set Default Country Code
+    if (countryCodeParam) {
+      var ccSelect = document.getElementById('countryCode');
+      if (ccSelect) {
+        for (var i = 0; i < ccSelect.options.length; i++) {
+          if (ccSelect.options[i].value === countryCodeParam) {
+            ccSelect.selectedIndex = i;
+            break;
+          }
+        }
+      }
+    }
+
+    // Visit Type Chip Handlers
+    window.selectVisitType = function(type) {
+      var visitTypeInput = document.getElementById('visitType');
+      if (visitTypeInput) visitTypeInput.value = type;
+
+      var walkInBtn = document.getElementById('chipWalkIn');
+      var apptBtn = document.getElementById('chipAppointment');
+      var iconWalkIn = document.getElementById('iconWalkIn');
+      var iconAppt = document.getElementById('iconAppointment');
+
+      if (type === 'Appointment') {
+        if (walkInBtn) walkInBtn.classList.remove('active');
+        if (apptBtn) apptBtn.classList.add('active');
+        if (iconWalkIn) iconWalkIn.style.display = 'none';
+        if (iconAppt) iconAppt.style.display = 'inline';
+      } else {
+        if (walkInBtn) walkInBtn.classList.add('active');
+        if (apptBtn) apptBtn.classList.remove('active');
+        if (iconWalkIn) iconWalkIn.style.display = 'inline';
+        if (iconAppt) iconAppt.style.display = 'none';
+      }
+    };
+
+    var chipWalkIn = document.getElementById('chipWalkIn');
+    if (chipWalkIn) chipWalkIn.addEventListener('click', function() { window.selectVisitType('Walk-In'); });
+
+    var chipAppt = document.getElementById('chipAppointment');
+    if (chipAppt) chipAppt.addEventListener('click', function() { window.selectVisitType('Appointment'); });
+
+    // Purpose Dropdown Change Handler
+    window.handlePurposeChange = function() {
+      var purposeSelect = document.getElementById('purpose');
+      var customGroup = document.getElementById('customPurposeGroup');
+      var customInput = document.getElementById('customPurpose');
+      if (!purposeSelect || !customGroup || !customInput) return;
+      if (purposeSelect.value === 'Other') {
+        customGroup.style.display = 'block';
+        customInput.required = true;
+      } else {
+        customGroup.style.display = 'none';
+        customInput.required = false;
+      }
+    };
+
+    var purposeSelect = document.getElementById('purpose');
+    if (purposeSelect) {
+      purposeSelect.addEventListener('change', window.handlePurposeChange);
+    }
+
+    // Date & Time Formatter
+    function formatTimeNow() {
+      var now = new Date();
+      var months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      var day = String(now.getDate()).padStart(2, '0');
+      var month = months[now.getMonth()];
+      var year = now.getFullYear();
+      var hours = now.getHours();
+      var minutes = String(now.getMinutes()).padStart(2, '0');
+      var ampm = hours >= 12 ? 'PM' : 'AM';
+      hours = hours % 12 || 12;
+      var hourStr = String(hours).padStart(2, '0');
+      return day + ' ' + month + ' ' + year + ', ' + hourStr + ':' + minutes + ' ' + ampm;
+    }
+
+    // Appwrite TablesDB Public Portal Configuration (Project ID only; never embed API keys in client HTML)
+    var APPWRITE_ENDPOINT = "https://fra.cloud.appwrite.io/v1";
+    var APPWRITE_PROJECT_ID = "6b140a240030e4499891";
+    var APPWRITE_DATABASE_ID = "sait_visitor_db";
+    var APPWRITE_TABLE_VISITORS = "visitors";
+    var APPWRITE_TABLE_PUBLIC_PORTAL = "public_portal";
+
+    function toSafeRowId(raw) {
+      var cleaned = String(raw || '')
+        .trim()
+        .replace(/[^a-zA-Z0-9._-]/g, '_')
+        .replace(/^[^a-zA-Z0-9]+/, '');
+      if (!cleaned) return 'ROW_' + Date.now();
+      return cleaned.slice(0, 36);
+    }
+
+    function readUsedQrSessions() {
+      var list = [];
+      try {
+        var rawLocal = localStorage.getItem(USED_SESSIONS_STORAGE_KEY);
+        if (rawLocal) {
+          var parsedLocal = JSON.parse(rawLocal);
+          if (Array.isArray(parsedLocal)) list = list.concat(parsedLocal);
+        }
+      } catch (e) {}
+      try {
+        var rawSess = sessionStorage.getItem(USED_SESSIONS_STORAGE_KEY);
+        if (rawSess) {
+          var parsedSess = JSON.parse(rawSess);
+          if (Array.isArray(parsedSess)) list = list.concat(parsedSess);
+        }
+      } catch (e) {}
+      return list;
+    }
+
+    function isQrSessionUsedLocally(targetSession) {
+      var clean = String(targetSession || '').trim().toUpperCase();
+      if (!clean) return true;
+      var list = readUsedQrSessions();
+      return list.some(function(item) {
+        return String(item || '').trim().toUpperCase() === clean;
+      });
+    }
+
+    function markQrSessionUsedLocally(targetSession) {
+      var clean = String(targetSession || '').trim().toUpperCase();
+      if (!clean) return;
+      var list = readUsedQrSessions().filter(function(item) {
+        return String(item || '').trim().length > 0;
+      });
+      if (!list.some(function(item) { return String(item).trim().toUpperCase() === clean; })) {
+        list.push(clean);
+      }
+      var trimmed = JSON.stringify(list.slice(-100));
+      try { localStorage.setItem(USED_SESSIONS_STORAGE_KEY, trimmed); } catch (e) {}
+      try { sessionStorage.setItem(USED_SESSIONS_STORAGE_KEY, trimmed); } catch (e) {}
+    }
+
+    function stopLiveValidityPolling() {
+      if (livePollTimer) {
+        clearInterval(livePollTimer);
+        livePollTimer = null;
+      }
+    }
+
+    function showAlertMessage(msg) {
+      var alertBox = document.getElementById('alertBox');
+      if (alertBox) {
+        alertBox.textContent = msg;
+        alertBox.style.display = 'block';
+      }
+    }
+
+    function hideAlertMessage() {
+      var alertBox = document.getElementById('alertBox');
+      if (alertBox) {
+        alertBox.textContent = '';
+        alertBox.style.display = 'none';
+      }
+    }
+
+    function blockPortalAccess(title, message, allowRetry) {
+      isPortalBlocked = true;
+      isPortalVerified = false;
+      stopLiveValidityPolling();
+
+      var verifyCard = document.getElementById('portalVerifyingCard');
+      var formCard = document.getElementById('formCard');
+      var blockedCard = document.getElementById('portalBlockedCard');
+      var blockedTitle = document.getElementById('blockedTitle');
+      var blockedMessage = document.getElementById('blockedMessage');
+      var retryBtn = document.getElementById('retryVerifyBtn');
+
+      if (verifyCard) verifyCard.style.display = 'none';
+      if (formCard) formCard.style.display = 'none';
+      if (blockedTitle) blockedTitle.textContent = title;
+      if (blockedMessage) blockedMessage.textContent = message;
+      if (retryBtn) retryBtn.style.display = allowRetry ? 'inline-block' : 'none';
+      if (blockedCard) blockedCard.style.display = 'block';
+
+      if (sessionDotEl) sessionDotEl.innerText = '🔴';
+      if (sessionTextEl) sessionTextEl.innerText = 'SESSION LOCKED';
+      hideAlertMessage();
+    }
+
+    function unlockPortalForm() {
+      isPortalBlocked = false;
+      isPortalVerified = true;
+
+      var verifyCard = document.getElementById('portalVerifyingCard');
+      var blockedCard = document.getElementById('portalBlockedCard');
+      var formCard = document.getElementById('formCard');
+
+      if (verifyCard) verifyCard.style.display = 'none';
+      if (blockedCard) blockedCard.style.display = 'none';
+      if (formCard && !isPortalSubmitted) formCard.style.display = 'block';
+
+      if (sessionDotEl) sessionDotEl.innerText = '🟢';
+      if (sessionTextEl) sessionTextEl.innerText = 'TERMINAL: ' + sessionId;
+    }
+
+    function applySyncedBranchConfig(orgData, savedBranch) {
+      var parsedPurposes = null;
+      if (typeof orgData.visitPurposesJson === 'string' && orgData.visitPurposesJson.trim()) {
+        try { parsedPurposes = JSON.parse(orgData.visitPurposesJson); } catch (e) {}
+      } else if (Array.isArray(orgData.visitPurposes)) {
+        parsedPurposes = orgData.visitPurposes;
+      }
+
+      if (Array.isArray(parsedPurposes) && parsedPurposes.length > 0) {
+        var purposeEl = document.getElementById('purpose');
+        if (purposeEl) {
+          var currentVal = purposeEl.value;
+          purposeEl.innerHTML = '';
+          parsedPurposes.forEach(function(p) {
+            var opt = document.createElement('option');
+            opt.value = p;
+            opt.textContent = p;
+            if (p === currentVal) opt.selected = true;
+            purposeEl.appendChild(opt);
+          });
+        }
+      }
+
+      if (savedBranch) {
+        if (savedBranch.name) {
+          branchName = savedBranch.name;
+          if (branchTitleEl) branchTitleEl.innerText = branchName;
+        }
+        var loc = savedBranch.facilityLocation || (savedBranch.subtitle && savedBranch.city ? (savedBranch.subtitle + ', ' + savedBranch.city) : savedBranch.subtitle);
+        if (loc && branchLocEl) {
+          branchLocation = loc;
+          branchLocEl.innerText = branchLocation;
+        }
+        if (Array.isArray(savedBranch.departments) && savedBranch.departments.length > 0) {
+          var deptEl = document.getElementById('department');
+          var existingDept = deptEl ? deptEl.value : '';
+          populateDepartmentsDropdown(savedBranch.departments);
+          if (deptEl && existingDept && savedBranch.departments.indexOf(existingDept) !== -1) {
+            deptEl.value = existingDept;
+          }
+        }
+        renderBranchSafetyInfo(
+          savedBranch.safetyGuidelines || safetyParam,
+          savedBranch.safetyHelpline || helplineParam,
+          savedBranch.safetyContactName !== undefined ? savedBranch.safetyContactName : contactParam,
+          savedBranch.emergencyExitDrawingUri || '',
+          branchName
+        );
+      }
+    }
+
+    // Fetch Live Saved Branch Configuration & Active QR Session from Appwrite TablesDB ('public_portal')
+    async function fetchPublicPortalRow(rowId) {
+      var url = APPWRITE_ENDPOINT + "/tablesdb/" + APPWRITE_DATABASE_ID + "/tables/" + APPWRITE_TABLE_PUBLIC_PORTAL + "/rows/" + encodeURIComponent(rowId);
+      var res = await fetch(url, {
+        method: "GET",
+        cache: "no-store",
+        headers: {
+          "X-Appwrite-Project": APPWRITE_PROJECT_ID
+        }
+      });
+      if (!res.ok) return null;
+      return await res.json();
+    }
+
+    async function verifyLiveQrSession(applyUiConfig) {
+      if (!tenantUid || tenantUid.toLowerCase() === 'default_org' || !SESSION_TOKEN_REGEX.test(sessionId)) {
+        return {
+          ok: false,
+          reason: 'invalid_link',
+          retryable: false,
+          title: 'QR Scan Required',
+          message: 'This visitor portal only opens when you scan the live QR code on the reception kiosk screen.'
+        };
+      }
+      if (isQrSessionUsedLocally(sessionId)) {
+        return {
+          ok: false,
+          reason: 'used',
+          retryable: false,
+          title: 'QR Link Already Used',
+          message: 'This QR check-in link was already used for a submission. Please scan the new QR code displayed on the kiosk.'
+        };
+      }
+
+      try {
+        var rawRow = await fetchPublicPortalRow(toSafeRowId(tenantUid));
+        if (!rawRow) {
+          return {
+            ok: false,
+            reason: 'not_found',
+            retryable: true,
+            title: 'Kiosk Session Unavailable',
+            message: 'Unable to verify this QR code with the reception kiosk right now. Please check your connection or scan the latest QR code on the kiosk.'
+          };
+        }
+        var orgData = (rawRow && rawRow.data) ? rawRow.data : rawRow;
+        var parsedBranches = null;
+        if (typeof orgData.branchesJson === 'string' && orgData.branchesJson.trim()) {
+          try { parsedBranches = JSON.parse(orgData.branchesJson); } catch (e) {}
+        } else if (Array.isArray(orgData.branches)) {
+          parsedBranches = orgData.branches;
+        }
+
+        if (!Array.isArray(parsedBranches) || parsedBranches.length === 0) {
+          return {
+            ok: false,
+            reason: 'expired',
+            retryable: false,
+            title: 'QR Session Expired',
+            message: 'No active kiosk session was found for this link. Please scan the live QR code on the kiosk screen.'
+          };
+        }
+
+        var expectedUpper = sessionId.toUpperCase();
+        var activeMatch = parsedBranches.find(function(b) {
+          return String(b.activeQrSession || '').trim().toUpperCase() === expectedUpper;
+        });
+
+        if (!activeMatch) {
+          return {
+            ok: false,
+            reason: 'expired',
+            retryable: false,
+            title: 'QR Code Expired or Replaced',
+            message: 'This QR code is no longer active because a newer QR code is now on the kiosk or a visitor already checked in. Please scan the current QR code on the kiosk.'
+          };
+        }
+
+        if (applyUiConfig) {
+          applySyncedBranchConfig(orgData, activeMatch);
+        }
+        return { ok: true, orgData: orgData, branch: activeMatch };
+      } catch (e) {
+        return {
+          ok: false,
+          reason: 'network',
+          retryable: true,
+          title: 'Verification Connection Error',
+          message: 'Could not reach the kiosk server to verify this QR link. Please check your internet connection and tap Retry Verification.'
+        };
+      }
+    }
+
+    async function runInitialQrGateCheck() {
+      if (isPortalSubmitted) return;
+      var verifyCard = document.getElementById('portalVerifyingCard');
+      var blockedCard = document.getElementById('portalBlockedCard');
+      if (!isPortalVerified && verifyCard) verifyCard.style.display = 'block';
+      if (blockedCard) blockedCard.style.display = 'none';
+
+      var check = await verifyLiveQrSession(true);
+      // Short grace retry once in case the kiosk just rotated & is finishing its Appwrite publish
+      if (!check.ok && check.reason === 'expired') {
+        await new Promise(function(resolve) { setTimeout(resolve, 1200); });
+        check = await verifyLiveQrSession(true);
+      }
+
+      if (!check.ok) {
+        if (check.reason === 'used') {
+          markQrSessionUsedLocally(sessionId);
+        }
+        blockPortalAccess(check.title, check.message, !!check.retryable);
+        return;
+      }
+
+      unlockPortalForm();
+      startLiveValidityPolling();
+    }
+
+    async function recheckActiveQrValidity() {
+      if (!isPortalVerified || isPortalBlocked || isPortalSubmitted) return;
+      var check = await verifyLiveQrSession(false);
+      if (!check.ok && (check.reason === 'expired' || check.reason === 'used' || check.reason === 'invalid_link')) {
+        if (check.reason === 'used') {
+          markQrSessionUsedLocally(sessionId);
+        }
+        blockPortalAccess(check.title, check.message, false);
+      }
+    }
+
+    function startLiveValidityPolling() {
+      stopLiveValidityPolling();
+      livePollTimer = setInterval(recheckActiveQrValidity, 10000);
+    }
+
+    window.addEventListener('focus', recheckActiveQrValidity);
+    document.addEventListener('visibilitychange', function() {
+      if (document.visibilityState === 'visible') {
+        recheckActiveQrValidity();
+      }
+    });
+
+    var retryVerifyBtn = document.getElementById('retryVerifyBtn');
+    if (retryVerifyBtn) {
+      retryVerifyBtn.addEventListener('click', runInitialQrGateCheck);
+    }
+
+    runInitialQrGateCheck();
+
+    // Form Submission & Single-Use Pass Generation
+    window.handleRegistrationSubmit = async function(e) {
+      if (e && e.preventDefault) e.preventDefault();
+      if (!isPortalVerified || isPortalBlocked || isPortalSubmitted) {
+        blockPortalAccess(
+          'QR Link Inactive',
+          'This check-in link is no longer active. Please scan the current QR code on the reception kiosk.',
+          false
+        );
+        return;
+      }
+
+      var btn = document.getElementById('submitBtn');
+      hideAlertMessage();
+
+      if (btn) {
+        btn.innerText = 'Verifying QR & Submitting...';
+        btn.disabled = true;
+      }
+
+      // Re-verify live QR session immediately before submitting
+      var preSubmitCheck = await verifyLiveQrSession(false);
+      if (!preSubmitCheck.ok) {
+        if (preSubmitCheck.reason === 'expired' || preSubmitCheck.reason === 'used' || preSubmitCheck.reason === 'invalid_link') {
+          if (preSubmitCheck.reason === 'used') {
+            markQrSessionUsedLocally(sessionId);
+          }
+          blockPortalAccess(preSubmitCheck.title, preSubmitCheck.message, false);
+        } else {
+          showAlertMessage(preSubmitCheck.message);
+          if (btn) {
+            btn.innerText = 'Complete Check-In & Sync to Kiosk';
+            btn.disabled = false;
+          }
+        }
+        return;
+      }
+
+      var fullName = (document.getElementById('fullName') ? document.getElementById('fullName').value : '').trim();
+      var email = (document.getElementById('email') ? document.getElementById('email').value : '').trim();
+      var countryCode = document.getElementById('countryCode') ? document.getElementById('countryCode').value : '+971';
+      var rawMobile = (document.getElementById('mobileNumber') ? document.getElementById('mobileNumber').value : '').trim();
+      var fullMobile = (countryCode + ' ' + rawMobile).trim();
+      var companyName = (document.getElementById('companyName') ? document.getElementById('companyName').value : '').trim();
+      var rawVisitType = (document.getElementById('visitType') ? document.getElementById('visitType').value : '') || 'Walk-In';
+      var visitType = rawVisitType.indexOf('(QR)') === -1 ? (rawVisitType + ' (QR)') : rawVisitType;
+      var department = document.getElementById('department') ? document.getElementById('department').value : 'PROJECTS';
+      var selectedPurpose = document.getElementById('purpose') ? document.getElementById('purpose').value : 'Meeting';
+      var customPurpose = (document.getElementById('customPurpose') ? document.getElementById('customPurpose').value : '').trim();
+      var purpose = (selectedPurpose === 'Other' && customPurpose) ? customPurpose : selectedPurpose;
+      var personToMeet = (document.getElementById('personToMeet') ? document.getElementById('personToMeet').value : '').trim() || 'Reception Desk';
+
+      var nowTs = Date.now();
+      var formattedTime = formatTimeNow();
+      var passNumber = "WEB-REG-" + nowTs + "-" + Math.floor(1000 + Math.random() * 9000);
+      // Deterministic rowId bound to this one-time QR sessionId so Appwrite enforces single-use (409 on replay)
+      var safeRowId = toSafeRowId(sessionId);
+
+      var visitorPayload = {
+        passNumber: passNumber.slice(0, 64),
+        branchName: branchName.slice(0, 120),
+        branchCode: branchCode.slice(0, 40),
+        fullName: fullName.slice(0, 120),
+        mobileNumber: fullMobile.slice(0, 40),
+        companyName: companyName.slice(0, 120),
+        visitType: visitType.slice(0, 40),
+        department: department.slice(0, 80),
+        purpose: purpose.slice(0, 150),
+        personToMeet: personToMeet.slice(0, 120),
+        email: email.slice(0, 160),
+        timestamp: nowTs,
+        checkInFormattedTime: formattedTime.slice(0, 64),
+        status: "CHECKED_IN",
+        userId: tenantUid.slice(0, 64),
+        kioskSessionId: sessionId.slice(0, 64)
+      };
+
+      var createUrl = APPWRITE_ENDPOINT + "/tablesdb/" + APPWRITE_DATABASE_ID + "/tables/" + APPWRITE_TABLE_VISITORS + "/rows";
+      try {
+        var writeRes = await fetch(createUrl, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Appwrite-Project": APPWRITE_PROJECT_ID
+          },
+          body: JSON.stringify({
+            rowId: safeRowId,
+            data: visitorPayload
+          })
+        });
+
+        if (writeRes.status === 409) {
+          markQrSessionUsedLocally(sessionId);
+          blockPortalAccess(
+            'QR Link Already Used',
+            'This QR code has already been used for a visitor check-in. Please scan the new QR code on the kiosk screen.',
+            false
+          );
+          return;
+        }
+
+        if (!writeRes.ok) {
+          showAlertMessage('Could not sync check-in with the kiosk server (HTTP ' + writeRes.status + '). Please verify the QR code is still active and try again.');
+          if (btn) {
+            btn.innerText = 'Complete Check-In & Sync to Kiosk';
+            btn.disabled = false;
+          }
+          return;
+        }
+      } catch (err) {
+        showAlertMessage('Network error while contacting the kiosk server. Please check your internet connection and try again.');
+        if (btn) {
+          btn.innerText = 'Complete Check-In & Sync to Kiosk';
+          btn.disabled = false;
+        }
+        return;
+      }
+
+      // Submission succeeded: permanently consume this one-time QR session & scrub query params
+      isPortalSubmitted = true;
+      stopLiveValidityPolling();
+      markQrSessionUsedLocally(sessionId);
+      try { localStorage.removeItem('sait_pending_passes'); } catch (e) {}
+      try {
+        if (window.history && window.history.replaceState) {
+          window.history.replaceState({}, document.title, window.location.pathname);
+        }
+      } catch (e) {}
+
+      if (sessionDotEl) sessionDotEl.innerText = '🔒';
+      if (sessionTextEl) sessionTextEl.innerText = 'CHECK-IN COMPLETED • LINK CLOSED';
+
+      // Render Confirmation Card
+      var formCard = document.getElementById('formCard');
+      if (formCard) formCard.style.display = 'none';
+
+      if (document.getElementById('displayVisitorName')) document.getElementById('displayVisitorName').innerText = fullName;
+      if (document.getElementById('displayCompany')) document.getElementById('displayCompany').innerText = companyName;
+      if (document.getElementById('displayVisitType')) document.getElementById('displayVisitType').innerText = visitType;
+      if (document.getElementById('displayDept')) document.getElementById('displayDept').innerText = department;
+      if (document.getElementById('displayPurpose')) document.getElementById('displayPurpose').innerText = purpose;
+      if (document.getElementById('displayHost')) document.getElementById('displayHost').innerText = personToMeet;
+      if (document.getElementById('displayTime')) document.getElementById('displayTime').innerText = formattedTime;
+
+      var successCard = document.getElementById('successCard');
+      if (successCard) successCard.style.display = 'block';
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+
+    var formEl = document.getElementById('checkInForm');
+    if (formEl) {
+      formEl.addEventListener('submit', window.handleRegistrationSubmit);
+    }
+  </script>
+</body>
+</html>

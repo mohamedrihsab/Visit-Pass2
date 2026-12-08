@@ -1,0 +1,8 @@
+{
+  "name": "SAIT Visitors - Alternate Database",
+  "description": "Visitor registration and pass management app for SAIT FZCO",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
