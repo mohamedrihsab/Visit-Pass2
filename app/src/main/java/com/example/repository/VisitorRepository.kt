@@ -254,7 +254,9 @@ class VisitorRepository(
             branchCode = "$prefix-$cityCode",
             visitType = normalizedVisitType,
             checkInFormattedTime = normalizedFormattedTime,
-            isSyncedToGoogleForm = true
+            // Only mark synced immediately when passNumber already matches the remote Appwrite row;
+            // renamed WEB-REG QR rows are marked synced once saveVisitorToCloud(savedVisitor) succeeds.
+            isSyncedToGoogleForm = (obsoletePass == null)
         )
 
         val existingNormalized = visitorDao.getVisitorByPassNumber(finalPassNumber)
@@ -316,14 +318,25 @@ class VisitorRepository(
         }
     }
 
+    suspend fun markVisitorSynced(id: Long) {
+        if (id > 0L) {
+            visitorDao.updateSyncStatus(id, true)
+        }
+    }
+
     suspend fun clearLocalVisitorsOnly() {
         visitorDao.clearAllVisitors()
     }
 
-    suspend fun clearAllVisitors(): Boolean {
-        if (!appwriteService.isAuthenticated) return false
-        visitorDao.clearAllVisitors()
-        return appwriteService.clearAllVisitorsFromCloud().isSuccess
+    suspend fun clearAllVisitors(): Result<Int> {
+        if (!appwriteService.isAuthenticated) {
+            return Result.failure(IllegalStateException("Appwrite sign-in or Dev API Key required to clear database logs."))
+        }
+        val cloudRes = appwriteService.clearAllVisitorsFromCloud()
+        if (cloudRes.isSuccess) {
+            visitorDao.clearAllVisitors()
+        }
+        return cloudRes
     }
 
     fun exportToCsv(visitors: List<VisitorEntity>): String {

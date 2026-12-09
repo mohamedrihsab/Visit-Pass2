@@ -3631,7 +3631,7 @@ fun AdminDashboardScreen(
                     ) {
                         Icon(imageVector = Icons.Default.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Clear Visitor Records")
+                        Text("Clear Database & Device Logs")
                     }
                 }
             }

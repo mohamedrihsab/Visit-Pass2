@@ -856,32 +856,40 @@
           <input type="text" id="personToMeet" placeholder="Host name or employee to see">
         </div>
 
-        <!-- Safety & QHSE Section in Web Form (as requested) -->
+        <!-- Safety & QHSE Section in Web Form (Dynamically synced per Branch) -->
         <div class="qhse-card">
           <div class="qhse-header" id="qhseHeader">
             <div style="display: flex; align-items: center; gap: 8px;">
               <span style="font-size: 18px;">🛡️</span>
               <div>
-                <div style="font-size: 13px; font-weight: 800; color: var(--text-main);">Safety &amp; QHSE Guidelines</div>
+                <div id="qhseHeaderTitle" style="font-size: 13px; font-weight: 800; color: var(--text-main);">Safety &amp; QHSE Guidelines</div>
                 <div style="font-size: 11px; color: var(--text-muted);">Review mandatory facility rules &amp; PPE policy</div>
               </div>
             </div>
             <span id="qhseArrow" style="font-size: 12px; color: var(--primary-accent); font-weight: bold;">▲</span>
           </div>
           <div id="qhseBody" class="qhse-body" style="display: block;">
-            <ul class="qhse-list">
+            <ul class="qhse-list" id="qhseRulesList">
               <li><span>🦺</span> <span><b>Mandatory PPE:</b> Safety footwear, high-vis vest and eye protection required in workshop and yard areas.</span></li>
-               <li><span>🚶</span> <span><b>Accompanied Access:</b> Visitors must remain accompanied by their host in operational zones.</span></li>
+              <li><span>🚶</span> <span><b>Accompanied Access:</b> Visitors must remain accompanied by their host in operational zones.</span></li>
               <li><span>📵</span> <span><b>Photography:</b> Unauthorized photography or recording is strictly prohibited.</span></li>
               <li><span>🚨</span> <span><b>Emergency &amp; Evacuation:</b> In case of fire alarm, proceed calmly via green exit signage to <b>Assembly Point</b>.</span></li>
-              <li><span>📞</span> <span><b>Emergency Hotline:</b> <a href="tel:+97148807777" style="color: var(--primary-accent); text-decoration: none; font-weight: 700;">+971 4 880 7777</a> / Safety Dept.</span></li>
             </ul>
+            <ul class="qhse-list" style="margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--border-glass);">
+              <li id="qhseContactRow"><span>👷</span> <span><b>Safety Contact:</b> <span id="qhseContactName">QHSE Officer / Security Desk</span></span></li>
+              <li id="qhseHelplineRow"><span>📞</span> <span><b>Emergency Helpline:</b> <a id="qhseHelplineLink" href="tel:+97148830000" style="color: var(--primary-accent); text-decoration: none; font-weight: 700;">+971 4 883 0000 / Security Control Ext. 101 / Emergency: 999</a></span></li>
+            </ul>
+            <!-- Optional Emergency Exit & Evacuation Drawing (Shown only if admin added an image for this branch) -->
+            <div id="qhseExitDrawingBox" style="display: none; margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--border-glass);">
+              <div style="font-size: 11.5px; font-weight: 800; color: var(--text-main); margin-bottom: 6px;">🗺️ Emergency Exit &amp; Evacuation Drawing</div>
+              <img id="qhseExitDrawingImg" src="" alt="Emergency Exit Plan" style="width: 100%; max-height: 220px; object-fit: contain; border-radius: 10px; border: 1px solid var(--border-glass); background: rgba(15, 23, 42, 0.06);" />
+            </div>
           </div>
         </div>
 
         <div class="safety-box" id="safetyBox">
           <input type="checkbox" id="safetyAgree" required checked>
-          <label for="safetyAgree">
+          <label for="safetyAgree" id="safetyAgreeLabel">
             I confirm that I have read and agree to comply with <b>SAIT Group QHSE Safety Guidelines</b>, wear required PPE, and follow safety protocols.
           </label>
         </div>
@@ -907,7 +915,7 @@
         <div class="badge-row"><span>Department:</span> <b id="displayDept">PROJECTS</b></div>
         <div class="badge-row"><span>Purpose:</span> <b id="displayPurpose">Meeting</b></div>
         <div class="badge-row"><span>Host Person:</span> <b id="displayHost">Reception Desk</b></div>
-        <div class="badge-row"><span>Check-In Time:</span> <b id="displayTime">Just now</b></div>
+        <div class="badge-row"><span>Registration Date &amp; Time:</span> <b id="displayTime">Just now</b></div>
         <div class="badge-row"><span>Status:</span> <b style="color: var(--success);">ACTIVE ON PREMISES</b></div>
       </div>
 
@@ -927,7 +935,7 @@
     </div>
 
     <div class="footer">
-      <p>© 2026 SAIT Group • VISIT+</p>
+      <p>© 2026 SAIT Pass+</p>
       <p style="font-size: 11px; margin-top: 4px; opacity: 0.8;">• Online Visitor Registration Portal •</p>
     </div>
   </div>
@@ -1002,6 +1010,9 @@
     var sessionId = (urlParams.get('session') || '').trim();
     var countryCodeParam = urlParams.get('countryCode') || (matchedBranch ? matchedBranch.countryCode : '+971');
     var deptsParam = urlParams.get('depts');
+    var helplineParam = urlParams.get('helpline') || '';
+    var contactParam = urlParams.get('contact') || '';
+    var safetyParam = urlParams.get('safety') || '';
     var tenantUid = (urlParams.get('tenant') || '').trim();
     var SESSION_TOKEN_REGEX = /^KS-[A-Z0-9-]+-T[A-Z0-9]+-[A-F0-9]{8,}$/i;
     var USED_SESSIONS_STORAGE_KEY = 'sait_used_qr_sessions';
@@ -1009,6 +1020,87 @@
     var isPortalBlocked = false;
     var isPortalSubmitted = false;
     var livePollTimer = null;
+
+    // Helper to dynamically render branch-specific Safety & QHSE Info
+    function renderBranchSafetyInfo(guidelinesText, helplineText, contactNameText, exitDrawingUri, activeBranchTitle) {
+      var hdrEl = document.getElementById('qhseHeaderTitle');
+      if (hdrEl && activeBranchTitle) {
+        hdrEl.innerText = 'Safety & QHSE Guidelines (' + activeBranchTitle + ')';
+      }
+
+      var agreeLbl = document.getElementById('safetyAgreeLabel');
+      if (agreeLbl && activeBranchTitle) {
+        agreeLbl.textContent = '';
+        agreeLbl.appendChild(document.createTextNode('I confirm that I have read and agree to comply with '));
+        var boldBranch = document.createElement('b');
+        boldBranch.textContent = activeBranchTitle + ' QHSE Safety Guidelines';
+        agreeLbl.appendChild(boldBranch);
+        agreeLbl.appendChild(document.createTextNode(', wear required PPE, and follow safety protocols.'));
+      }
+
+      if (guidelinesText && guidelinesText.trim().length > 0) {
+        var rulesUl = document.getElementById('qhseRulesList');
+        if (rulesUl) {
+          var lines = guidelinesText.split(/\r?\n/).map(function(l) { return l.trim(); }).filter(Boolean);
+          if (lines.length > 0) {
+            rulesUl.innerHTML = '';
+            lines.forEach(function(line) {
+              var cleanLine = line.replace(/^\d+[\.\)]\s*/, '');
+              var lower = cleanLine.toLowerCase();
+              var icon = '🛡️';
+              if (lower.indexOf('ppe') !== -1 || lower.indexOf('helmet') !== -1 || lower.indexOf('shoe') !== -1 || lower.indexOf('vest') !== -1) icon = '🦺';
+              else if (lower.indexOf('walkway') !== -1 || lower.indexOf('accompanied') !== -1 || lower.indexOf('host') !== -1) icon = '🚶';
+              else if (lower.indexOf('smok') !== -1) icon = '🚭';
+              else if (lower.indexOf('photo') !== -1 || lower.indexOf('video') !== -1 || lower.indexOf('camera') !== -1) icon = '📵';
+              else if (lower.indexOf('alarm') !== -1 || lower.indexOf('emergency') !== -1 || lower.indexOf('assembly') !== -1 || lower.indexOf('evacuat') !== -1) icon = '🚨';
+
+              var li = document.createElement('li');
+              var iconSpan = document.createElement('span');
+              iconSpan.textContent = icon;
+              var textSpan = document.createElement('span');
+              textSpan.textContent = cleanLine;
+              li.appendChild(iconSpan);
+              li.appendChild(textSpan);
+              rulesUl.appendChild(li);
+            });
+          }
+        }
+      }
+
+      var contactRow = document.getElementById('qhseContactRow');
+      var contactSpan = document.getElementById('qhseContactName');
+      if (contactRow && contactSpan) {
+        if (contactNameText && contactNameText.trim().length > 0) {
+          contactSpan.textContent = contactNameText.trim();
+          contactRow.style.display = 'flex';
+        } else {
+          contactRow.style.display = 'none';
+        }
+      }
+
+      var helplineLink = document.getElementById('qhseHelplineLink');
+      if (helplineLink && helplineText && helplineText.trim().length > 0) {
+        helplineLink.textContent = helplineText.trim();
+        var dialMatch = helplineText.match(/(\+?\d[\d\s\-]{5,})/);
+        if (dialMatch) {
+          helplineLink.href = 'tel:' + dialMatch[1].replace(/[\s\-]/g, '');
+        }
+      }
+
+      var exitBox = document.getElementById('qhseExitDrawingBox');
+      var exitImg = document.getElementById('qhseExitDrawingImg');
+      if (exitBox && exitImg) {
+        var trimmedUri = (exitDrawingUri || '').trim();
+        var isSafeImageUri = /^https:\/\//i.test(trimmedUri) || /^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(trimmedUri);
+        if (isSafeImageUri) {
+          exitImg.src = trimmedUri;
+          exitBox.style.display = 'block';
+        } else {
+          exitImg.src = '';
+          exitBox.style.display = 'none';
+        }
+      }
+    }
 
     // Populate Dynamic Branch Data
     var branchTitleEl = document.getElementById('branchTitle');
@@ -1023,7 +1115,10 @@
       sessionTextEl.innerText = sessionId ? ('VERIFYING: ' + sessionId) : 'QR SCAN REQUIRED';
     }
 
-    // Populate Departments
+    // Initial Safety Info render from URL params
+    renderBranchSafetyInfo(safetyParam, helplineParam, contactParam, '', branchName);
+
+    // Helper to populate Department dropdown
     function populateDepartmentsDropdown(list) {
       if (!list || list.length === 0) return;
       var deptSelect = document.getElementById('department');
@@ -1311,6 +1406,13 @@
             deptEl.value = existingDept;
           }
         }
+        renderBranchSafetyInfo(
+          savedBranch.safetyGuidelines || safetyParam,
+          savedBranch.safetyHelpline || helplineParam,
+          savedBranch.safetyContactName !== undefined ? savedBranch.safetyContactName : contactParam,
+          savedBranch.emergencyExitDrawingUri || '',
+          branchName
+        );
       }
     }
 

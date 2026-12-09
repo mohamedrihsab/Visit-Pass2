@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.Email
@@ -55,9 +56,11 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.TableView
 import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -156,6 +159,7 @@ fun LogbookScreen(
     val isCloudConnected = currentUser != null
 
     var visitorPendingDelete by remember { mutableStateOf<VisitorEntity?>(null) }
+    var showClearDatabaseLogsDialog by remember { mutableStateOf(false) }
     var selectedTimeRange by remember { mutableStateOf(LogTimeRange.ALL_TIME) }
     var selectedDepartment by remember { mutableStateOf("ALL") }
     var selectedVisitType by remember { mutableStateOf("ALL") }
@@ -368,6 +372,7 @@ fun LogbookScreen(
                             selectedDepartment = if (selectedDepartment == dept) "ALL" else dept
                         },
                         selectedDepartment = selectedDepartment,
+                        isCloudConnected = isCloudConnected,
                         onExportCsv = {
                             val csv = viewModel.getCsvData()
                             val scopeBranchName = if (logBranchFilter == "ALL") "All_Branches" else activeBranch.name
@@ -376,6 +381,13 @@ fun LogbookScreen(
                                 csvContent = csv,
                                 branchName = scopeBranchName
                             )
+                        },
+                        onSyncDatabase = {
+                            viewModel.syncAllPending(silent = false)
+                            viewModel.syncWebEntriesNow()
+                        },
+                        onRequestClearDatabase = {
+                            showClearDatabaseLogsDialog = true
                         }
                     )
                 }
@@ -530,6 +542,50 @@ fun LogbookScreen(
             }
         )
     }
+
+    // Confirmation Dialog before clearing all visitor logs from Appwrite Database & device (Admin only)
+    if (showClearDatabaseLogsDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearDatabaseLogsDialog = false },
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.Warning,
+                    contentDescription = "Clear Database Logs",
+                    tint = MaterialTheme.colorScheme.error
+                )
+            },
+            title = {
+                Text(
+                    text = "Clear Database & Local Logs?",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = "This will permanently delete all visitor logs from your Appwrite Database ('visitors' table) and this device, and reset pass numbering to 0001. Export a CSV backup first if needed."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.clearAllRecords()
+                        showClearDatabaseLogsDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error
+                    ),
+                    modifier = Modifier.testTag("confirm_clear_db_logs_btn")
+                ) {
+                    Text("Clear Database")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearDatabaseLogsDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 }
 
 // =========================================================================================
@@ -550,7 +606,10 @@ private fun AdminComprehensiveDashboard(
     onSelectBranchScope: (String) -> Unit,
     onSelectDepartment: (String) -> Unit,
     selectedDepartment: String,
-    onExportCsv: () -> Unit
+    isCloudConnected: Boolean,
+    onExportCsv: () -> Unit,
+    onSyncDatabase: () -> Unit,
+    onRequestClearDatabase: () -> Unit
 ) {
     val totalScoped = scopedVisitors.size
     val todayCount = remember(scopedVisitors, startOfTodayMillis) {
@@ -678,6 +737,72 @@ private fun AdminComprehensiveDashboard(
                             modifier = Modifier.size(15.dp)
                         )
                     }
+                }
+            }
+
+            // Quick Database Actions Row (Sync to DB & Clear Database Logs)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(
+                    onClick = onSyncDatabase,
+                    enabled = isCloudConnected,
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 40.dp)
+                        .liquidPressEffect(enabled = isCloudConnected)
+                        .testTag("btn_logbook_sync_db")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Sync,
+                        contentDescription = "Sync with Database",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (pendingSyncCount > 0) "Sync DB ($pendingSyncCount)" else "Sync DB",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = onRequestClearDatabase,
+                    enabled = isCloudConnected,
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.65f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 40.dp)
+                        .liquidPressEffect(enabled = isCloudConnected)
+                        .testTag("btn_logbook_clear_db_logs")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.DeleteForever,
+                        contentDescription = "Clear Database Logs",
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Clear DB Logs",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.error,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
 

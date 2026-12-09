@@ -506,7 +506,7 @@ class ExampleRobolectricTest {
     assertFalse(repository.deleteVisitor(existingVisitor.id))
     assertEquals(0, deleteCalls)
 
-    assertFalse(repository.clearAllVisitors())
+    assertTrue(repository.clearAllVisitors().isFailure)
     assertEquals(0, clearAllCalls)
   }
 
@@ -761,6 +761,79 @@ class ExampleRobolectricTest {
     assertEquals(
       null,
       com.example.data.AppwriteDevIntegration.pickExistingDatabaseId(emptyListJson, AppwriteService.DATABASE_ID)
+    )
+  }
+
+  @Test
+  fun testBuildVisitorCloudPayloadOmitsBlankCheckOutTime() {
+    val prefs = createTestPrefs()
+    val service = AppwriteService(prefs)
+
+    val checkedInVisitor = VisitorEntity(
+      id = 10L,
+      passNumber = "SAIT-DXB-260005",
+      fullName = "QR Portal Guest",
+      mobileNumber = "+971501234567",
+      companyName = "SAIT Partner",
+      visitType = "Walk-In (QR)",
+      department = "PROJECTS",
+      purpose = "Meeting",
+      checkInFormattedTime = "09 Dec 2026, 01:00 PM",
+      checkOutFormattedTime = null,
+      status = "CHECKED_IN",
+      isSyncedToGoogleForm = false
+    )
+    val checkedInPayload = service.buildVisitorCloudPayload(checkedInVisitor, "user_123")
+    assertFalse(checkedInPayload.containsKey("checkOutFormattedTime"))
+    assertEquals("SAIT-DXB-260005", checkedInPayload["passNumber"])
+    assertEquals("user_123", checkedInPayload["userId"])
+
+    val checkedOutVisitor = checkedInVisitor.copy(
+      checkOutFormattedTime = "09 Dec 2026, 02:30 PM",
+      status = "CHECKED_OUT"
+    )
+    val checkedOutPayload = service.buildVisitorCloudPayload(checkedOutVisitor, "user_123")
+    assertTrue(checkedOutPayload.containsKey("checkOutFormattedTime"))
+    assertEquals("09 Dec 2026, 02:30 PM", checkedOutPayload["checkOutFormattedTime"])
+  }
+
+  @Test
+  fun testUntrustedRemoteSubmissionClassificationBlocksSpoofing() {
+    // Standard web QR submission must require live session verification
+    assertTrue(
+      com.example.ui.VisitorViewModel.isUntrustedOrQrRemoteSubmission(
+        passNumber = "WEB-REG-KS-DXB-T01-A93F12C8",
+        visitType = "Walk-In (QR)",
+        kioskSessionId = "KS-DXB-T01-A93F12C8",
+        remoteRowId = "KS-DXB-T01-A93F12C8"
+      )
+    )
+    // Forged QR entry trying to omit WEB-REG prefix and session ID is still caught
+    assertTrue(
+      com.example.ui.VisitorViewModel.isUntrustedOrQrRemoteSubmission(
+        passNumber = "SAIT-DXB-260099",
+        visitType = "Walk-In (QR)",
+        kioskSessionId = "",
+        remoteRowId = "SAIT-DXB-260099"
+      )
+    )
+    // Non-canonical arbitrary pass number injected via direct API POST is caught
+    assertTrue(
+      com.example.ui.VisitorViewModel.isUntrustedOrQrRemoteSubmission(
+        passNumber = "FORGED-1234",
+        visitType = "Walk-In",
+        kioskSessionId = "",
+        remoteRowId = "FORGED-1234"
+      )
+    )
+    // Legitimate canonical kiosk-issued pass synced across staff tablets passes cleanly
+    assertFalse(
+      com.example.ui.VisitorViewModel.isUntrustedOrQrRemoteSubmission(
+        passNumber = "SAIT-DXB-260001",
+        visitType = "Walk-In",
+        kioskSessionId = "",
+        remoteRowId = "SAIT-DXB-260001"
+      )
     )
   }
 }

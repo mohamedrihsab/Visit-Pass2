@@ -800,6 +800,87 @@ class AppwriteService(
         }
     }
 
+    internal fun buildVisitorCloudPayload(visitor: VisitorEntity, uid: String): HashMap<String, Any?> {
+        val payload = hashMapOf<String, Any?>(
+            "passNumber" to visitor.passNumber.take(64),
+            "branchName" to visitor.branchName.take(120),
+            "branchCode" to visitor.branchCode.take(40),
+            "fullName" to visitor.fullName.take(120),
+            "mobileNumber" to visitor.mobileNumber.take(40),
+            "companyName" to visitor.companyName.take(120),
+            "visitType" to visitor.visitType.take(40),
+            "department" to visitor.department.take(80),
+            "purpose" to visitor.purpose.take(150),
+            "personToMeet" to visitor.personToMeet.take(120),
+            "email" to visitor.email.take(160),
+            "status" to visitor.status.take(32),
+            "checkInFormattedTime" to visitor.checkInFormattedTime.take(64),
+            "userId" to uid.take(64),
+            "timestamp" to visitor.timestamp
+        )
+        val cleanCheckOut = visitor.checkOutFormattedTime?.trim().orEmpty()
+        if (cleanCheckOut.isNotBlank()) {
+            payload["checkOutFormattedTime"] = cleanCheckOut.take(64)
+        }
+        return payload
+    }
+
+    private suspend fun writeVisitorRowResilient(rowId: String, initialPayload: HashMap<String, Any?>) {
+        val payload = HashMap(initialPayload)
+        var attempts = 0
+        while (attempts < 4) {
+            attempts++
+            try {
+                try {
+                    tablesDB.upsertRow(
+                        databaseId = runtimeDatabaseId,
+                        tableId = TABLE_VISITORS,
+                        rowId = rowId,
+                        data = payload
+                    )
+                } catch (upsertErr: AppwriteException) {
+                    if (upsertErr.code == 401 || upsertErr.code == 403 || upsertErr.code == 405) {
+                        // Fallback when table permissions allow create or update individually
+                        try {
+                            tablesDB.createRow(
+                                databaseId = runtimeDatabaseId,
+                                tableId = TABLE_VISITORS,
+                                rowId = rowId,
+                                data = payload
+                            )
+                        } catch (createErr: AppwriteException) {
+                            if (createErr.code == 409) {
+                                tablesDB.updateRow(
+                                    databaseId = runtimeDatabaseId,
+                                    tableId = TABLE_VISITORS,
+                                    rowId = rowId,
+                                    data = payload
+                                )
+                            } else {
+                                throw createErr
+                            }
+                        }
+                    } else {
+                        throw upsertErr
+                    }
+                }
+                return
+            } catch (e: AppwriteException) {
+                // If an optional column is missing from a manually-created table, strip that column and retry
+                val unknownColMatch = Regex(
+                    """Unknown (?:attribute|column):\s*"?([A-Za-z0-9_]+)"?""",
+                    RegexOption.IGNORE_CASE
+                ).find(e.message.orEmpty())
+                val unknownKey = unknownColMatch?.groupValues?.getOrNull(1)
+                if (e.code == 400 && !unknownKey.isNullOrBlank() && payload.containsKey(unknownKey)) {
+                    payload.remove(unknownKey)
+                    continue
+                }
+                throw e
+            }
+        }
+    }
+
     suspend fun saveVisitorToCloud(visitor: VisitorEntity): Result<String> = withContext(Dispatchers.IO) {
         val uid = currentUserId ?: return@withContext Result.failure(
             IllegalStateException("Sign in to your Appwrite account in Admin Dashboard to sync.")
@@ -807,33 +888,11 @@ class AppwriteService(
         try {
             val rawDocId = if (visitor.passNumber.isNotBlank()) visitor.passNumber else "VIS_${visitor.id}_${visitor.timestamp}"
             val rowId = toSafeRowId(rawDocId)
-            val payload = hashMapOf<String, Any?>(
-                "passNumber" to visitor.passNumber.take(64),
-                "branchName" to visitor.branchName.take(120),
-                "branchCode" to visitor.branchCode.take(40),
-                "fullName" to visitor.fullName.take(120),
-                "mobileNumber" to visitor.mobileNumber.take(40),
-                "companyName" to visitor.companyName.take(120),
-                "visitType" to visitor.visitType.take(40),
-                "department" to visitor.department.take(80),
-                "purpose" to visitor.purpose.take(150),
-                "personToMeet" to visitor.personToMeet.take(120),
-                "email" to visitor.email.take(160),
-                "status" to visitor.status.take(32),
-                "checkInFormattedTime" to visitor.checkInFormattedTime.take(64),
-                "checkOutFormattedTime" to (visitor.checkOutFormattedTime?.take(64)),
-                "userId" to uid.take(64),
-                "timestamp" to visitor.timestamp
-            )
+            val payload = buildVisitorCloudPayload(visitor, uid)
 
-            tablesDB.upsertRow(
-                databaseId = runtimeDatabaseId,
-                tableId = TABLE_VISITORS,
-                rowId = rowId,
-                data = payload
-            )
+            writeVisitorRowResilient(rowId, payload)
             _lastSyncDiagnostic.value = null
-            Log.d(TAG, "Visitor synced to Appwrite TablesDB: $rowId")
+            Log.d(TAG, "Visitor synced to Appwrite TablesDB: $rowId (db=$runtimeDatabaseId)")
             Result.success(rowId)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to save visitor to Appwrite", e)
@@ -915,19 +974,48 @@ class AppwriteService(
         }
     }
 
-    suspend fun clearAllVisitorsFromCloud(): Result<Unit> = withContext(Dispatchers.IO) {
-        val uid = currentUserId ?: return@withContext Result.failure(IllegalStateException("Not configured"))
+    suspend fun clearAllVisitorsFromCloud(): Result<Int> = withContext(Dispatchers.IO) {
+        val uid = currentUserId ?: return@withContext Result.failure(
+            IllegalStateException("Sign in to Appwrite before clearing database logs.")
+        )
         try {
-            val rows = listAllVisitorRows(uid)
+            val rows = if (devTablesDB != null) {
+                fetchRowsPaged(emptyList())
+            } else {
+                listAllVisitorRows(uid)
+            }
+            var deletedCount = 0
+            var failedCount = 0
+            var firstFailure: Exception? = null
             for (row in rows) {
                 val rowId = row["\$id"] as? String ?: continue
                 try {
-                    tablesDB.deleteRow(databaseId = runtimeDatabaseId, tableId = TABLE_VISITORS, rowId = rowId)
-                } catch (_: Exception) {}
+                    tablesDB.deleteRow(
+                        databaseId = runtimeDatabaseId,
+                        tableId = TABLE_VISITORS,
+                        rowId = rowId
+                    )
+                    deletedCount++
+                } catch (e: AppwriteException) {
+                    if (e.code != 404) {
+                        failedCount++
+                        if (firstFailure == null) firstFailure = e
+                    }
+                } catch (e: Exception) {
+                    failedCount++
+                    if (firstFailure == null) firstFailure = e
+                }
             }
-            Result.success(Unit)
+            if (failedCount > 0) {
+                val msg = firstFailure?.message ?: "Appwrite denied deleting $failedCount row(s). Check Delete permission on 'visitors'."
+                _lastSyncDiagnostic.value = "Clear database logs failed: $msg"
+                return@withContext Result.failure(IllegalStateException(msg))
+            }
+            _lastSyncDiagnostic.value = null
+            Result.success(deletedCount)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to clear all visitors from Appwrite", e)
+            _lastSyncDiagnostic.value = "Clear database logs failed: ${e.message ?: "Appwrite error"}"
             Result.failure(e)
         }
     }
@@ -1350,12 +1438,12 @@ class AppwriteService(
             }
         }
 
-        // Open WebSocket Realtime listener for instant session-based updates
+        // Open WebSocket Realtime listener for instant session-based updates (strictly WSS/TLS)
         try {
-            val wsBase = endpoint
-                .replace("https://", "wss://")
-                .replace("http://", "ws://")
-                .trimEnd('/')
+            if (!endpoint.startsWith("https://", ignoreCase = true)) {
+                throw IllegalStateException("Refusing non-TLS realtime WebSocket endpoint.")
+            }
+            val wsBase = "wss://${endpoint.substring("https://".length).trimEnd('/')}"
             val visitorChannel = "databases.$runtimeDatabaseId.tables.$TABLE_VISITORS.rows"
             val wsUrl = "$wsBase/realtime?project=$projectId&channels[]=$visitorChannel"
             val reqBuilder = Request.Builder().url(wsUrl)

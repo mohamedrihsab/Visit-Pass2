@@ -775,8 +775,12 @@ class VisitorViewModel(
                             kioskPrefs.isRemoteVisitorProcessed(remote.passNumber) ||
                             kioskPrefs.isRemoteVisitorProcessed(visitorSig)
 
-                    val isWebPortalSubmission = remote.passNumber.startsWith("WEB-REG-", ignoreCase = true) ||
-                            remoteSession.isNotBlank()
+                    val isWebPortalSubmission = isUntrustedOrQrRemoteSubmission(
+                        passNumber = remote.passNumber,
+                        visitType = remote.visitType,
+                        kioskSessionId = remoteSession,
+                        remoteRowId = remoteRowId
+                    )
                     var shouldRotateAfterWebSubmission = false
                     if (isWebPortalSubmission && !alreadyProcessed) {
                         val activeSession = _touchlessSessionId.value
@@ -826,7 +830,24 @@ class VisitorViewModel(
                     if (rowToDelete != null && appwriteService.isAuthenticated) {
                         val cloudSaveRes = appwriteService.saveVisitorToCloud(savedVisitor)
                         if (cloudSaveRes.isSuccess) {
-                            appwriteService.deleteObsoletePassDocument(rowToDelete)
+                            repository.markVisitorSynced(savedVisitor.id)
+                            val savedRowId = AppwriteService.toSafeRowId(savedVisitor.passNumber)
+                            val deleteRowId = AppwriteService.toSafeRowId(rowToDelete)
+                            if (deleteRowId != savedRowId) {
+                                appwriteService.deleteObsoletePassDocument(rowToDelete)
+                            }
+                        } else {
+                            val errMsg = cloudSaveRes.exceptionOrNull()?.message ?: "Appwrite write failed"
+                            _eventFlow.emit(
+                                UiEvent.ShowSnackbar(
+                                    "Web entry ${savedVisitor.passNumber} saved locally, but Appwrite DB save failed: $errMsg"
+                                )
+                            )
+                        }
+                    } else if (!savedVisitor.isSyncedToGoogleForm && appwriteService.isAuthenticated) {
+                        val retryRes = appwriteService.saveVisitorToCloud(savedVisitor)
+                        if (retryRes.isSuccess) {
+                            repository.markVisitorSynced(savedVisitor.id)
                         }
                     }
 
@@ -836,8 +857,9 @@ class VisitorViewModel(
                         }
                     }
 
-                    // Only trigger live pass popup and email if this is a brand-new check-in not previously in local DB
-                    if (upsertResult.isNewlyInserted && !alreadyProcessed) {
+                    // Only trigger live kiosk pass popup & automated emails for verified live QR check-ins
+                    // (prevents duplicate emails across synced tablets and blocks spoofed non-QR triggers)
+                    if (upsertResult.isNewlyInserted && !alreadyProcessed && shouldRotateAfterWebSubmission) {
                         handleIncomingRemoteVisitor(savedVisitor)
                     }
                 }
@@ -853,6 +875,37 @@ class VisitorViewModel(
             _eventFlow.emit(UiEvent.ShowSnackbar("Sign in with Google or Appwrite account to save or edit data."))
         }
         return false
+    }
+
+    private fun requireAdminRole(): Boolean {
+        if (_userRole.value == UserRole.ADMIN) {
+            return true
+        }
+        viewModelScope.launch {
+            _eventFlow.emit(UiEvent.ShowSnackbar("Admin role access is required for this action."))
+        }
+        return false
+    }
+
+    companion object {
+        private val CANONICAL_PASS_REGEX = Regex("^[A-Z0-9]{2,12}-[A-Z0-9]{2,8}-\\d{6}$")
+
+        internal fun isUntrustedOrQrRemoteSubmission(
+            passNumber: String,
+            visitType: String,
+            kioskSessionId: String,
+            remoteRowId: String
+        ): Boolean {
+            val cleanPass = passNumber.trim()
+            val cleanSession = kioskSessionId.trim()
+            val cleanRowId = remoteRowId.trim()
+            if (cleanPass.startsWith("WEB-REG-", ignoreCase = true)) return true
+            if (cleanSession.isNotBlank()) return true
+            if (cleanRowId.startsWith("KS-", ignoreCase = true)) return true
+            if (visitType.contains("(QR)", ignoreCase = true)) return true
+            if (!CANONICAL_PASS_REGEX.matches(cleanPass.uppercase())) return true
+            return false
+        }
     }
 
     private fun syncFormWithBranch(branch: Branch) {
@@ -1072,7 +1125,7 @@ class VisitorViewModel(
         facilityLocation: String = "",
         initialDepartments: List<String>
     ) {
-        if (!requireAppwriteAuth()) return
+        if (!requireAdminRole() || !requireAppwriteAuth()) return
         val cleanId = shortCode.lowercase().replace("-", "_").ifBlank { name.lowercase().replace(" ", "_") }
         val cleanCity = city.trim()
         val cleanSub = subtitle.trim().ifBlank { "SAIT Group Operations Facility" }
@@ -1108,7 +1161,7 @@ class VisitorViewModel(
         countryCode: String = "+971",
         facilityLocation: String = ""
     ) {
-        if (!requireAppwriteAuth()) return
+        if (!requireAdminRole() || !requireAppwriteAuth()) return
         val cleanName = name.trim()
         val cleanCode = shortCode.trim().uppercase()
         val cleanCity = city.trim()
@@ -1146,7 +1199,7 @@ class VisitorViewModel(
     }
 
     fun removeBranch(branchId: String) {
-        if (!requireAppwriteAuth()) return
+        if (!requireAdminRole() || !requireAppwriteAuth()) return
         if (_branches.value.size <= 1) {
             viewModelScope.launch {
                 _eventFlow.emit(UiEvent.ShowSnackbar("Cannot delete the only remaining branch."))
@@ -1311,7 +1364,7 @@ class VisitorViewModel(
     }
 
     fun updateAdminPin(newPin: String) {
-        if (!requireAppwriteAuth()) return
+        if (!requireAdminRole() || !requireAppwriteAuth()) return
         val cleaned = newPin.trim()
         if (!cleaned.matches(Regex("^\\d{4,6}$"))) {
             viewModelScope.launch {
@@ -1334,7 +1387,7 @@ class VisitorViewModel(
     }
 
     fun updateReceptionistPin(newPin: String) {
-        if (!requireAppwriteAuth()) return
+        if (!requireAdminRole() || !requireAppwriteAuth()) return
         val cleaned = newPin.trim()
         if (!cleaned.matches(Regex("^\\d{4,6}$"))) {
             viewModelScope.launch {
@@ -2216,7 +2269,7 @@ class VisitorViewModel(
 
     // SMTP Configuration Management - Encrypts with IT Sync Passphrase before cloud sync
     fun updateSmtpConfig(config: SmtpConfig, syncPassphrase: String? = null) {
-        if (!requireAppwriteAuth()) return
+        if (!requireAdminRole() || !requireAppwriteAuth()) return
         val cleanedPassphrase = syncPassphrase?.trim().orEmpty()
         if (cleanedPassphrase.isNotBlank()) {
             kioskPrefs.smtpSyncPassphrase = cleanedPassphrase
@@ -2247,7 +2300,7 @@ class VisitorViewModel(
     }
 
     fun unlockSyncedSmtp(passphrase: String) {
-        if (!requireAppwriteAuth()) return
+        if (!requireAdminRole() || !requireAppwriteAuth()) return
         val cleaned = passphrase.trim()
         val blob = pendingEncryptedSmtpBlob
         if (cleaned.isBlank() || blob.isNullOrBlank()) {
@@ -2278,7 +2331,7 @@ class VisitorViewModel(
     }
 
     fun resetPassSequenceCounter() {
-        if (!requireAppwriteAuth()) return
+        if (!requireAdminRole() || !requireAppwriteAuth()) return
         val branch = _activeBranch.value
         val (prefix, city) = repository.resolvePrefixAndCity(branch)
         val yy = java.text.SimpleDateFormat("yy", java.util.Locale.US).format(java.util.Date())
@@ -2357,7 +2410,7 @@ class VisitorViewModel(
     }
 
     fun updateTouchlessGithubUrl(url: String) {
-        if (!requireAppwriteAuth()) return
+        if (!requireAdminRole() || !requireAppwriteAuth()) return
         val candidate = url.trim().ifBlank { KioskPreferences.DEFAULT_GITHUB_PAGES_URL }
         val parsed = Uri.parse(candidate)
         val isSafeHttps = parsed.scheme.equals("https", ignoreCase = true) && !parsed.host.isNullOrBlank()
@@ -2475,7 +2528,7 @@ class VisitorViewModel(
     }
 
     fun deleteVisitor(id: Long) {
-        if (!requireAppwriteAuth()) return
+        if (!requireAdminRole() || !requireAppwriteAuth()) return
         viewModelScope.launch {
             val synced = repository.deleteVisitor(id)
             val msg = if (synced) {
@@ -2488,17 +2541,25 @@ class VisitorViewModel(
     }
 
     fun clearAllRecords() {
-        if (!requireAppwriteAuth()) return
+        if (!requireAdminRole() || !requireAppwriteAuth()) return
         viewModelScope.launch {
-            val synced = repository.clearAllVisitors()
-            if (!synced) {
-                _eventFlow.emit(UiEvent.ShowSnackbar("Sign in with Google or Appwrite account to clear records."))
-                return@launch
+            val clearRes = repository.clearAllVisitors()
+            clearRes.onSuccess { deletedCloudCount ->
+                processedRemotePassNumbers.clear()
+                resetPassSequenceCounter()
+                appwriteService.triggerImmediateSync()
+                _eventFlow.emit(
+                    UiEvent.ShowSnackbar(
+                        "Cleared $deletedCloudCount visitor log(s) from Appwrite Database and device. Pass sequence reset to 0001."
+                    )
+                )
+            }.onFailure { err ->
+                _eventFlow.emit(
+                    UiEvent.ShowSnackbar(
+                        "Could not clear Appwrite Database logs: ${err.message ?: "Check Delete permission on 'visitors'."}"
+                    )
+                )
             }
-            resetPassSequenceCounter()
-            _eventFlow.emit(
-                UiEvent.ShowSnackbar("All visitor records cleared from this device and your cloud account, and pass sequence reset to 0001.")
-            )
         }
     }
 

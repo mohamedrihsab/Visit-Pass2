@@ -450,9 +450,20 @@ fun MobileWebPortalPreviewDialog(
                     }
                 }
 
+                var previewWebView by remember { mutableStateOf<WebView?>(null) }
+                androidx.compose.runtime.DisposableEffect(Unit) {
+                    onDispose {
+                        previewWebView?.stopLoading()
+                        previewWebView?.loadUrl("about:blank")
+                        previewWebView?.destroy()
+                        previewWebView = null
+                    }
+                }
+
                 AndroidView(
                     factory = { ctx ->
                         WebView(ctx).apply {
+                            previewWebView = this
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
                             settings.allowFileAccess = false
