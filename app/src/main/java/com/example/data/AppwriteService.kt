@@ -478,6 +478,19 @@ class AppwriteService(
         result
     }
 
+    suspend fun pingServer(): Result<String> = withContext(Dispatchers.IO) {
+        val client = sessionClient
+            ?: return@withContext Result.failure(IllegalStateException("Appwrite Client requires Android Context."))
+        try {
+            val response = client.ping()
+            Log.d(TAG, "Appwrite ping succeeded: $response")
+            Result.success(response)
+        } catch (e: Exception) {
+            Log.w(TAG, "Appwrite startup ping notice: ${e.message}")
+            Result.failure(e)
+        }
+    }
+
     suspend fun activateDevIntegrationSession(): AppwriteUser? = withContext(Dispatchers.IO) {
         authMutex.withLock {
             if (!AppwriteDevIntegration.isEnabled) return@withLock null

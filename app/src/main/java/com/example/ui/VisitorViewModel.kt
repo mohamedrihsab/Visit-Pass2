@@ -389,6 +389,9 @@ class VisitorViewModel(
     private var activeSyncedUid: String? = null
 
     init {
+        viewModelScope.launch(Dispatchers.IO) {
+            appwriteService.pingServer()
+        }
         viewModelScope.launch {
             try {
                 val restored = appwriteService.restoreSession()

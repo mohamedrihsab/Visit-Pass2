@@ -1119,12 +1119,41 @@
       return day + ' ' + month + ' ' + year + ', ' + hourStr + ':' + minutes + ' ' + ampm;
     }
 
-    // Appwrite TablesDB Public Portal Configuration (Project ID only; never embed API keys in client HTML)
+    // Appwrite Web SDK & TablesDB Public Portal Configuration (Project ID only; never embed API keys in client HTML)
     var APPWRITE_ENDPOINT = "https://fra.cloud.appwrite.io/v1";
     var APPWRITE_PROJECT_ID = "6b140a240030e4499891";
+    var APPWRITE_PROJECT_NAME = "SAIT PASS+";
     var APPWRITE_DATABASE_ID = "sait_visitor_db";
     var APPWRITE_TABLE_VISITORS = "visitors";
     var APPWRITE_TABLE_PUBLIC_PORTAL = "public_portal";
+
+    // Initialize official Appwrite Web SDK Client and invoke client.ping() once on startup
+    (async function initAppwriteWebSdkAndPingOnce() {
+      if (window.__appwriteStartupPingDone) return;
+      window.__appwriteStartupPingDone = true;
+      try {
+        var sdk = await import("https://cdn.jsdelivr.net/npm/appwrite/+esm");
+        if (sdk && sdk.Client) {
+          var client = new sdk.Client()
+            .setEndpoint(APPWRITE_ENDPOINT)
+            .setProject(APPWRITE_PROJECT_ID);
+          window.appwriteClient = client;
+          if (typeof client.ping === "function") {
+            await client.ping();
+            return;
+          }
+        }
+      } catch (sdkErr) {
+        console.warn("[Appwrite] Web SDK module ping fallback:", sdkErr);
+      }
+      try {
+        await fetch(APPWRITE_ENDPOINT + "/ping", {
+          method: "GET",
+          mode: "cors",
+          headers: { "X-Appwrite-Project": APPWRITE_PROJECT_ID }
+        });
+      } catch (pingErr) {}
+    })();
 
     function toSafeRowId(raw) {
       var cleaned = String(raw || '')
