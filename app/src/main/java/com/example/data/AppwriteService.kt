@@ -218,17 +218,27 @@ class AppwriteService(
         }
     }
 
+    private fun resolveDatabaseId(): String {
+        return prefs.customAppwriteDatabaseId.ifBlank { DATABASE_ID }
+    }
+
     @Volatile
     private var runtimeEndpoint: String = resolveEndpoint()
 
     @Volatile
     private var runtimeProjectId: String = resolveProjectId()
 
+    @Volatile
+    private var runtimeDatabaseId: String = resolveDatabaseId()
+
     val endpoint: String
         get() = runtimeEndpoint
 
     val projectId: String
         get() = runtimeProjectId
+
+    val databaseId: String
+        get() = runtimeDatabaseId
 
     private val sharedConnectionPool: ConnectionPool by lazy {
         ConnectionPool(5, 5, TimeUnit.MINUTES)
@@ -389,6 +399,7 @@ class AppwriteService(
     fun reloadRuntimeConfig() {
         runtimeEndpoint = resolveEndpoint()
         runtimeProjectId = resolveProjectId()
+        runtimeDatabaseId = resolveDatabaseId()
         hasAutoProvisionedDevSchema = false
         val rebuilt = context?.let { buildSessionClient(it) }
         sessionClient = rebuilt
@@ -463,19 +474,28 @@ class AppwriteService(
             )
         }
         if (!force && hasAutoProvisionedDevSchema) {
-            return@withContext Result.success("Appwrite dev tables & QR permissions already verified.")
+            return@withContext Result.success("Using Appwrite database '$runtimeDatabaseId' (tables & QR permissions verified).")
         }
         val result = AppwriteDevIntegration.ensureDatabaseTablesAndPermissions(
             endpoint = runtimeEndpoint,
-            projectId = runtimeProjectId
+            projectId = runtimeProjectId,
+            preferredDatabaseId = runtimeDatabaseId
         )
-        result.onSuccess {
-            hasAutoProvisionedDevSchema = true
-            _lastSyncDiagnostic.value = null
-        }.onFailure { err ->
-            _lastSyncDiagnostic.value = err.message ?: "Appwrite dev schema provisioning failed."
-        }
-        result
+        result.fold(
+            onSuccess = { provisioned ->
+                if (provisioned.databaseId.isNotBlank() && provisioned.databaseId != runtimeDatabaseId) {
+                    runtimeDatabaseId = provisioned.databaseId
+                    prefs.customAppwriteDatabaseId = provisioned.databaseId
+                }
+                hasAutoProvisionedDevSchema = true
+                _lastSyncDiagnostic.value = null
+                Result.success(provisioned.summary)
+            },
+            onFailure = { err ->
+                _lastSyncDiagnostic.value = err.message ?: "Appwrite dev schema provisioning failed."
+                Result.failure(err)
+            }
+        )
     }
 
     suspend fun pingServer(): Result<String> = withContext(Dispatchers.IO) {
@@ -770,7 +790,7 @@ class AppwriteService(
         }
         try {
             val res = tablesDB.listRows(
-                databaseId = DATABASE_ID,
+                databaseId = runtimeDatabaseId,
                 tableId = TABLE_VISITORS,
                 queries = listOf(Query.limit(1))
             )
@@ -807,7 +827,7 @@ class AppwriteService(
             )
 
             tablesDB.upsertRow(
-                databaseId = DATABASE_ID,
+                databaseId = runtimeDatabaseId,
                 tableId = TABLE_VISITORS,
                 rowId = rowId,
                 data = payload
@@ -828,7 +848,7 @@ class AppwriteService(
             val rawDocId = if (visitor.passNumber.isNotBlank()) visitor.passNumber else "VIS_${visitor.id}_${visitor.timestamp}"
             val rowId = toSafeRowId(rawDocId)
             try {
-                tablesDB.deleteRow(databaseId = DATABASE_ID, tableId = TABLE_VISITORS, rowId = rowId)
+                tablesDB.deleteRow(databaseId = runtimeDatabaseId, tableId = TABLE_VISITORS, rowId = rowId)
             } catch (e: AppwriteException) {
                 if (e.code != 404) throw e
             }
@@ -836,14 +856,14 @@ class AppwriteService(
             if (visitor.passNumber.isNotBlank()) {
                 try {
                     val matching = tablesDB.listRows(
-                        databaseId = DATABASE_ID,
+                        databaseId = runtimeDatabaseId,
                         tableId = TABLE_VISITORS,
                         queries = listOf(Query.equal("passNumber", visitor.passNumber), Query.limit(25))
                     )
                     for (row in matching.rows) {
                         if (row.id != rowId) {
                             try {
-                                tablesDB.deleteRow(databaseId = DATABASE_ID, tableId = TABLE_VISITORS, rowId = row.id)
+                                tablesDB.deleteRow(databaseId = runtimeDatabaseId, tableId = TABLE_VISITORS, rowId = row.id)
                             } catch (_: Exception) {}
                         }
                     }
@@ -860,7 +880,7 @@ class AppwriteService(
         if (!isAuthenticated || obsoletePassOrDocId.isBlank()) return@withContext
         try {
             val safeId = toSafeRowId(obsoletePassOrDocId)
-            tablesDB.deleteRow(databaseId = DATABASE_ID, tableId = TABLE_VISITORS, rowId = safeId)
+            tablesDB.deleteRow(databaseId = runtimeDatabaseId, tableId = TABLE_VISITORS, rowId = safeId)
         } catch (_: Exception) {
         }
     }
@@ -885,7 +905,7 @@ class AppwriteService(
                     for (dup in sorted.drop(1)) {
                         val rowId = dup["\$id"] as? String ?: continue
                         try {
-                            tablesDB.deleteRow(databaseId = DATABASE_ID, tableId = TABLE_VISITORS, rowId = rowId)
+                            tablesDB.deleteRow(databaseId = runtimeDatabaseId, tableId = TABLE_VISITORS, rowId = rowId)
                         } catch (_: Exception) {}
                     }
                 }
@@ -902,7 +922,7 @@ class AppwriteService(
             for (row in rows) {
                 val rowId = row["\$id"] as? String ?: continue
                 try {
-                    tablesDB.deleteRow(databaseId = DATABASE_ID, tableId = TABLE_VISITORS, rowId = rowId)
+                    tablesDB.deleteRow(databaseId = runtimeDatabaseId, tableId = TABLE_VISITORS, rowId = rowId)
                 } catch (_: Exception) {}
             }
             Result.success(Unit)
@@ -917,7 +937,7 @@ class AppwriteService(
         try {
             val rowId = toSafeRowId(passNumber)
             tablesDB.updateRow(
-                databaseId = DATABASE_ID,
+                databaseId = runtimeDatabaseId,
                 tableId = TABLE_VISITORS,
                 rowId = rowId,
                 data = mapOf(
@@ -986,7 +1006,7 @@ class AppwriteService(
                 "updatedAtMs" to nowMs
             )
             tablesDB.upsertRow(
-                databaseId = DATABASE_ID,
+                databaseId = runtimeDatabaseId,
                 tableId = TABLE_PUBLIC_PORTAL,
                 rowId = tenantRowId,
                 data = publicPayload
@@ -1005,7 +1025,7 @@ class AppwriteService(
         try {
             val tenantRowId = toSafeRowId(uid, "ORG")
             val row = tablesDB.getRow(
-                databaseId = DATABASE_ID,
+                databaseId = runtimeDatabaseId,
                 tableId = TABLE_PUBLIC_PORTAL,
                 rowId = tenantRowId
             )
@@ -1071,7 +1091,7 @@ class AppwriteService(
 
             val tenantRowId = toSafeRowId(uid, "ORG")
             tablesDB.upsertRow(
-                databaseId = DATABASE_ID,
+                databaseId = runtimeDatabaseId,
                 tableId = TABLE_ORG_SETTINGS,
                 rowId = tenantRowId,
                 data = privatePayload
@@ -1094,7 +1114,7 @@ class AppwriteService(
                 "updatedAtMs" to nowMs
             )
             tablesDB.upsertRow(
-                databaseId = DATABASE_ID,
+                databaseId = runtimeDatabaseId,
                 tableId = TABLE_PUBLIC_PORTAL,
                 rowId = tenantRowId,
                 data = publicPayload
@@ -1133,7 +1153,7 @@ class AppwriteService(
                 "timestamp" to System.currentTimeMillis()
             )
             tablesDB.createRow(
-                databaseId = DATABASE_ID,
+                databaseId = runtimeDatabaseId,
                 tableId = TABLE_EMAIL_LOGS,
                 rowId = ID.unique(),
                 data = logPayload
@@ -1155,7 +1175,7 @@ class AppwriteService(
                 queries.add(Query.cursorAfter(cursor))
             }
             val result = tablesDB.listRows(
-                databaseId = DATABASE_ID,
+                databaseId = runtimeDatabaseId,
                 tableId = TABLE_VISITORS,
                 queries = queries
             )
@@ -1294,7 +1314,7 @@ class AppwriteService(
                         if (expectedRowId !in seenRowIds) {
                             try {
                                 val directRow = tablesDB.getRow(
-                                    databaseId = DATABASE_ID,
+                                    databaseId = runtimeDatabaseId,
                                     tableId = TABLE_VISITORS,
                                     rowId = expectedRowId
                                 )
@@ -1336,7 +1356,7 @@ class AppwriteService(
                 .replace("https://", "wss://")
                 .replace("http://", "ws://")
                 .trimEnd('/')
-            val visitorChannel = "databases.$DATABASE_ID.tables.$TABLE_VISITORS.rows"
+            val visitorChannel = "databases.$runtimeDatabaseId.tables.$TABLE_VISITORS.rows"
             val wsUrl = "$wsBase/realtime?project=$projectId&channels[]=$visitorChannel"
             val reqBuilder = Request.Builder().url(wsUrl)
             endpoint.toHttpUrlOrNull()?.let { httpUrl ->
@@ -1416,7 +1436,7 @@ class AppwriteService(
             while (isActive) {
                 try {
                     val row = tablesDB.getRow(
-                        databaseId = DATABASE_ID,
+                        databaseId = runtimeDatabaseId,
                         tableId = TABLE_ORG_SETTINGS,
                         rowId = tenantRowId
                     )

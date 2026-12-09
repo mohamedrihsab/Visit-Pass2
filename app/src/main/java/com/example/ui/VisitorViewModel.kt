@@ -104,6 +104,9 @@ class VisitorViewModel(
     private val _isGoogleProviderDisabledError = MutableStateFlow(false)
     val isGoogleProviderDisabledError: StateFlow<Boolean> = _isGoogleProviderDisabledError.asStateFlow()
 
+    private val _appwriteDatabaseId = MutableStateFlow(appwriteService.databaseId)
+    val appwriteDatabaseId: StateFlow<String> = _appwriteDatabaseId.asStateFlow()
+
     val isDevAppwriteActive: Boolean
         get() = appwriteService.isDevIntegrationActive
 
@@ -225,8 +228,9 @@ class VisitorViewModel(
         _touchlessGithubUrl,
         _activeBranch,
         _touchlessSessionId,
-        _currentUser
-    ) { baseUrl, branch, session, user ->
+        _currentUser,
+        _appwriteDatabaseId
+    ) { baseUrl, branch, session, user, dbId ->
         val cleanUrl = if (baseUrl.isBlank()) KioskPreferences.DEFAULT_GITHUB_PAGES_URL else baseUrl.trim()
         val sep = if (cleanUrl.contains("?")) "&" else "?"
         val (prefix, cityCode) = repository.resolvePrefixAndCity(branch)
@@ -235,7 +239,9 @@ class VisitorViewModel(
         val helplineParam = Uri.encode(branch.safetyHelpline)
         val contactParam = Uri.encode(branch.safetyContactName)
         val tenantParam = user?.uid?.takeIf { it.isNotBlank() }?.let { "&tenant=${Uri.encode(it)}" } ?: ""
-        "${cleanUrl}${sep}v=8&branch=${Uri.encode(canonicalCode)}&branchName=${Uri.encode(branch.name)}&session=${Uri.encode(session)}&city=${Uri.encode(branch.city)}&location=${Uri.encode(branch.displayFacilityLocation)}&countryCode=${Uri.encode(branch.countryCode)}&depts=$deptsParam&helpline=$helplineParam&contact=$contactParam$tenantParam"
+        val dbParam = dbId.trim().takeIf { it.isNotBlank() && it != AppwriteService.DATABASE_ID }
+            ?.let { "&db=${Uri.encode(it)}" } ?: ""
+        "${cleanUrl}${sep}v=8&branch=${Uri.encode(canonicalCode)}&branchName=${Uri.encode(branch.name)}&session=${Uri.encode(session)}&city=${Uri.encode(branch.city)}&location=${Uri.encode(branch.displayFacilityLocation)}&countryCode=${Uri.encode(branch.countryCode)}&depts=$deptsParam&helpline=$helplineParam&contact=$contactParam$tenantParam$dbParam"
     }.stateIn(
         viewModelScope,
         SharingStarted.Eagerly,
@@ -456,6 +462,7 @@ class VisitorViewModel(
         viewModelScope.launch(Dispatchers.IO) {
             if (appwriteService.isDevIntegrationActive) {
                 appwriteService.provisionDevTablesAndPermissions(force = false)
+                _appwriteDatabaseId.value = appwriteService.databaseId
             }
             if (isSwitchingAccounts) {
                 appwriteService.stopRealtimeSync()
@@ -607,6 +614,7 @@ class VisitorViewModel(
     fun provisionDevAppwriteSchema(onComplete: (Result<String>) -> Unit) {
         viewModelScope.launch {
             val res = appwriteService.provisionDevTablesAndPermissions(force = true)
+            _appwriteDatabaseId.value = appwriteService.databaseId
             res.onSuccess { msg ->
                 val activeUser = appwriteService.currentUser ?: appwriteService.activateDevIntegrationSession()
                 handleAccountSession(activeUser, syncSettingsAfter = true)
@@ -639,6 +647,7 @@ class VisitorViewModel(
         viewModelScope.launch {
             if (appwriteService.isDevIntegrationActive) {
                 appwriteService.provisionDevTablesAndPermissions(force = false)
+                _appwriteDatabaseId.value = appwriteService.databaseId
             }
             val res = appwriteService.testSessionTablesDbConnection()
             res.onSuccess { msg ->
@@ -713,6 +722,7 @@ class VisitorViewModel(
 
         _appwriteEndpoint.value = appwriteService.endpoint
         _appwriteProjectId.value = appwriteService.projectId
+        _appwriteDatabaseId.value = appwriteService.databaseId
         handleAccountSession(appwriteService.currentUser)
 
         viewModelScope.launch {

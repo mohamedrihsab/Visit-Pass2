@@ -1123,7 +1123,8 @@
     var APPWRITE_ENDPOINT = "https://fra.cloud.appwrite.io/v1";
     var APPWRITE_PROJECT_ID = "6b140a240030e4499891";
     var APPWRITE_PROJECT_NAME = "SAIT PASS+";
-    var APPWRITE_DATABASE_ID = "sait_visitor_db";
+    var dbParam = (urlParams.get('db') || '').trim();
+    var APPWRITE_DATABASE_ID = /^[a-zA-Z0-9._-]{1,36}$/.test(dbParam) ? dbParam : "sait_visitor_db";
     var APPWRITE_TABLE_VISITORS = "visitors";
     var APPWRITE_TABLE_PUBLIC_PORTAL = "public_portal";
 

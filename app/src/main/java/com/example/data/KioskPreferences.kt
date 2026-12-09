@@ -265,6 +265,7 @@ class KioskPreferences(
         private const val KEY_PIN_LOCKOUT_UNTIL_MS = "key_pin_lockout_until_ms"
         private const val KEY_APPWRITE_ENDPOINT = "key_appwrite_endpoint"
         private const val KEY_APPWRITE_PROJECT_ID = "key_appwrite_project_id"
+        private const val KEY_APPWRITE_DATABASE_ID = "key_appwrite_database_id"
         private const val KEY_APPWRITE_SESSION_SECRET = "key_appwrite_session_secret"
         private const val KEY_APPWRITE_SESSION_COOKIES = "key_appwrite_session_cookies"
 
@@ -380,6 +381,14 @@ class KioskPreferences(
             else prefs.edit().putString(KEY_APPWRITE_PROJECT_ID, clean).apply()
         }
 
+    var customAppwriteDatabaseId: String
+        get() = prefs.getString(KEY_APPWRITE_DATABASE_ID, "")?.trim().orEmpty()
+        set(value) {
+            val clean = value.trim()
+            if (clean.isBlank()) prefs.edit().remove(KEY_APPWRITE_DATABASE_ID).apply()
+            else prefs.edit().putString(KEY_APPWRITE_DATABASE_ID, clean).apply()
+        }
+
     var appwriteSessionSecret: String
         get() {
             val stored = prefs.getString(KEY_APPWRITE_SESSION_SECRET, null)
@@ -413,6 +422,7 @@ class KioskPreferences(
         prefs.edit()
             .remove(KEY_APPWRITE_ENDPOINT)
             .remove(KEY_APPWRITE_PROJECT_ID)
+            .remove(KEY_APPWRITE_DATABASE_ID)
             .remove("key_appwrite_api_key")
             .apply()
     }

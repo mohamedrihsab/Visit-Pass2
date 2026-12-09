@@ -10,6 +10,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import com.google.gson.JsonParser
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
@@ -233,15 +234,46 @@ object AppwriteDevIntegration {
         }
     }
 
+    data class DevProvisionResult(
+        val databaseId: String,
+        val summary: String
+    )
+
+    internal fun pickExistingDatabaseId(listResponseBody: String, preferredDatabaseId: String): String? {
+        val trimmed = listResponseBody.trim()
+        if (!trimmed.startsWith("{")) return null
+        return try {
+            val root = JsonParser.parseString(trimmed).asJsonObject
+            val arr = root.getAsJsonArray("databases") ?: return null
+            var firstId: String? = null
+            for (el in arr) {
+                if (!el.isJsonObject) continue
+                val id = el.asJsonObject.get("\$id")?.asString?.trim().orEmpty()
+                if (id.isBlank()) continue
+                if (id.equals(preferredDatabaseId, ignoreCase = true)) {
+                    return id
+                }
+                if (firstId == null) {
+                    firstId = id
+                }
+            }
+            firstId
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     /**
-     * Idempotently ensures the Appwrite TablesDB database (`sait_visitor_db`), all 4 required
-     * tables, table-level permissions (including anonymous QR submission on `visitors` and
-     * anonymous QR lookup on `public_portal`), `rowSecurity = false`, columns, and indexes exist.
+     * Idempotently ensures a single Appwrite TablesDB database (reusing the project's existing
+     * Free-plan database if one already exists — never creating a second database), plus all 4
+     * required tables, table-level permissions (including anonymous QR submission on `visitors`
+     * and anonymous QR lookup on `public_portal`), `rowSecurity = false`, columns, and indexes.
      */
     suspend fun ensureDatabaseTablesAndPermissions(
         endpoint: String,
-        projectId: String
-    ): Result<String> = withContext(Dispatchers.IO) {
+        projectId: String,
+        preferredDatabaseId: String = AppwriteService.DATABASE_ID
+    ): Result<DevProvisionResult> = withContext(Dispatchers.IO) {
         val apiKey = resolveDevApiKey()
         if (apiKey.isEmpty()) {
             return@withContext Result.failure(
@@ -250,6 +282,7 @@ object AppwriteDevIntegration {
         }
         val base = endpoint.trim().trimEnd('/')
         val proj = projectId.trim()
+        val desiredDbId = preferredDatabaseId.trim().ifBlank { AppwriteService.DATABASE_ID }
         if (!base.startsWith("https://", ignoreCase = true) || proj.isBlank()) {
             return@withContext Result.failure(
                 IllegalArgumentException("Invalid Appwrite HTTPS endpoint or Project ID.")
@@ -257,30 +290,58 @@ object AppwriteDevIntegration {
         }
 
         try {
-            // 1. Ensure TablesDB database exists
-            val dbPayload = JSONObject().apply {
-                put("databaseId", AppwriteService.DATABASE_ID)
-                put("name", AppwriteService.DATABASE_NAME)
-                put("enabled", true)
-            }
-            val (dbCode, dbResp) = executeAdminJson(
-                method = "POST",
+            // 1. Check existing databases FIRST so we NEVER try to create a 2nd database on Appwrite Free plan
+            var targetDbId: String? = null
+            val (listCode, listResp) = executeAdminJson(
+                method = "GET",
                 url = "$base/tablesdb",
                 projectId = proj,
-                apiKey = apiKey,
-                body = dbPayload
+                apiKey = apiKey
             )
-            if (dbCode !in setOf(200, 201, 202, 409)) {
-                val (_, errMsg) = AppwriteService.parseAppwriteErrorMessage(dbResp, dbCode)
-                return@withContext Result.failure(
-                    IllegalStateException("Appwrite database check failed (HTTP $dbCode): $errMsg")
+            if (listCode in 200..299) {
+                targetDbId = pickExistingDatabaseId(listResp, desiredDbId)
+            } else {
+                // Direct existence check fallback if listing is restricted
+                val (getCode, _) = executeAdminJson(
+                    method = "GET",
+                    url = "$base/tablesdb/$desiredDbId",
+                    projectId = proj,
+                    apiKey = apiKey
                 )
+                if (getCode in 200..299) {
+                    targetDbId = desiredDbId
+                }
             }
 
+            // Only create a database if the project currently has 0 databases
+            if (targetDbId.isNullOrBlank()) {
+                val dbPayload = JSONObject().apply {
+                    put("databaseId", desiredDbId)
+                    put("name", AppwriteService.DATABASE_NAME)
+                    put("enabled", true)
+                }
+                val (dbCode, dbResp) = executeAdminJson(
+                    method = "POST",
+                    url = "$base/tablesdb",
+                    projectId = proj,
+                    apiKey = apiKey,
+                    body = dbPayload
+                )
+                if (dbCode in setOf(200, 201, 202, 409)) {
+                    targetDbId = desiredDbId
+                } else {
+                    val (_, errMsg) = AppwriteService.parseAppwriteErrorMessage(dbResp, dbCode)
+                    return@withContext Result.failure(
+                        IllegalStateException("Appwrite database check failed (HTTP $dbCode): $errMsg")
+                    )
+                }
+            }
+
+            val activeDbId = targetDbId
             var tablesVerified = 0
             var columnsCreated = 0
 
-            // 2. Ensure each table exists with rowSecurity = false and proper permissions
+            // 2. Ensure each table exists inside the single active database with rowSecurity = false
             for (table in requiredTables) {
                 val permsArray = JSONArray(table.permissions)
                 val createTablePayload = JSONObject().apply {
@@ -292,7 +353,7 @@ object AppwriteDevIntegration {
                 }
                 val (tCode, tResp) = executeAdminJson(
                     method = "POST",
-                    url = "$base/tablesdb/${AppwriteService.DATABASE_ID}/tables",
+                    url = "$base/tablesdb/$activeDbId/tables",
                     projectId = proj,
                     apiKey = apiKey,
                     body = createTablePayload
@@ -307,7 +368,7 @@ object AppwriteDevIntegration {
                     }
                     val (uCode, uResp) = executeAdminJson(
                         method = "PUT",
-                        url = "$base/tablesdb/${AppwriteService.DATABASE_ID}/tables/${table.tableId}",
+                        url = "$base/tablesdb/$activeDbId/tables/${table.tableId}",
                         projectId = proj,
                         apiKey = apiKey,
                         body = updatePayload
@@ -315,7 +376,7 @@ object AppwriteDevIntegration {
                     if (uCode == 405) {
                         executeAdminJson(
                             method = "PATCH",
-                            url = "$base/tablesdb/${AppwriteService.DATABASE_ID}/tables/${table.tableId}",
+                            url = "$base/tablesdb/$activeDbId/tables/${table.tableId}",
                             projectId = proj,
                             apiKey = apiKey,
                             body = updatePayload
@@ -341,9 +402,9 @@ object AppwriteDevIntegration {
                 var createdInThisTable = false
                 for (col in table.columns) {
                     val colUrl = if (col.isInteger) {
-                        "$base/tablesdb/${AppwriteService.DATABASE_ID}/tables/${table.tableId}/columns/integer"
+                        "$base/tablesdb/$activeDbId/tables/${table.tableId}/columns/integer"
                     } else {
-                        "$base/tablesdb/${AppwriteService.DATABASE_ID}/tables/${table.tableId}/columns/string"
+                        "$base/tablesdb/$activeDbId/tables/${table.tableId}/columns/string"
                     }
                     val colBody = JSONObject().apply {
                         put("key", col.key)
@@ -379,7 +440,7 @@ object AppwriteDevIntegration {
                         }
                         val (iCode, _) = executeAdminJson(
                             method = "POST",
-                            url = "$base/tablesdb/${AppwriteService.DATABASE_ID}/tables/${table.tableId}/indexes",
+                            url = "$base/tablesdb/$activeDbId/tables/${table.tableId}/indexes",
                             projectId = proj,
                             apiKey = apiKey,
                             body = idxPayload
@@ -393,7 +454,7 @@ object AppwriteDevIntegration {
                             }
                             executeAdminJson(
                                 method = "POST",
-                                url = "$base/tablesdb/${AppwriteService.DATABASE_ID}/tables/${table.tableId}/indexes",
+                                url = "$base/tablesdb/$activeDbId/tables/${table.tableId}/indexes",
                                 projectId = proj,
                                 apiKey = apiKey,
                                 body = legacyIdxPayload
@@ -404,11 +465,11 @@ object AppwriteDevIntegration {
             }
 
             val summary = if (columnsCreated > 0) {
-                "Appwrite dev schema provisioned ($tablesVerified tables verified, $columnsCreated new columns, QR permissions applied)."
+                "Using database '$activeDbId' ($tablesVerified tables verified, $columnsCreated new columns, QR permissions applied)."
             } else {
-                "Appwrite dev schema & QR permissions verified ($tablesVerified tables ready)."
+                "Using database '$activeDbId' ($tablesVerified tables & QR permissions verified)."
             }
-            Result.success(summary)
+            Result.success(DevProvisionResult(databaseId = activeDbId, summary = summary))
         } catch (e: Exception) {
             Log.e(TAG, "Appwrite dev provisioning failed", e)
             Result.failure(e)

@@ -742,5 +742,26 @@ class ExampleRobolectricTest {
     assertEquals(compactSession, parsed!!.kioskSessionId)
     assertEquals("Walk-In (QR)", parsed.entity.visitType)
   }
+
+  @Test
+  fun testAppwriteDevReusesSingleExistingDatabase() {
+    val existingCustomDbJson = """{"total":1,"databases":[{"${'$'}id":"existing_free_db_01","name":"Main DB"}]}"""
+    assertEquals(
+      "existing_free_db_01",
+      com.example.data.AppwriteDevIntegration.pickExistingDatabaseId(existingCustomDbJson, AppwriteService.DATABASE_ID)
+    )
+
+    val matchingPreferredJson = """{"total":2,"databases":[{"${'$'}id":"other_db"},{"${'$'}id":"sait_visitor_db"}]}"""
+    assertEquals(
+      "sait_visitor_db",
+      com.example.data.AppwriteDevIntegration.pickExistingDatabaseId(matchingPreferredJson, AppwriteService.DATABASE_ID)
+    )
+
+    val emptyListJson = """{"total":0,"databases":[]}"""
+    assertEquals(
+      null,
+      com.example.data.AppwriteDevIntegration.pickExistingDatabaseId(emptyListJson, AppwriteService.DATABASE_ID)
+    )
+  }
 }
 
