@@ -3197,8 +3197,19 @@ fun AdminDashboardScreen(
                             viewModel.showNotificationSnackbar("Blocked non-HTTPS portal URL.")
                         }
                     },
-                    onDismiss = { showAdminWebPortalPreview = false }
+                    onDismiss = {
+                        showAdminWebPortalPreview = false
+                        viewModel.syncWebEntriesNow()
+                    }
                 )
+            }
+
+            val parsedPortalHost = remember(editingGithubUrl) {
+                try {
+                    Uri.parse(editingGithubUrl.trim()).host?.trim().orEmpty()
+                } catch (_: Exception) {
+                    ""
+                }
             }
 
             AdminAccordionSection(
@@ -3285,6 +3296,15 @@ fun AdminDashboardScreen(
                             colors = liquidTextFieldColors(),
                             singleLine = true
                         )
+
+                        if (parsedPortalHost.isNotBlank()) {
+                            Text(
+                                text = "Appwrite CORS: Add \"$parsedPortalHost\" as a Web Platform in Appwrite Console → Overview → Platforms → Add Platform → Web.",
+                                fontSize = 10.5.sp,
+                                lineHeight = 14.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
 
                         Row(
                             modifier = Modifier

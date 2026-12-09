@@ -1391,13 +1391,21 @@
       var url = APPWRITE_ENDPOINT + "/tablesdb/" + APPWRITE_DATABASE_ID + "/tables/" + APPWRITE_TABLE_PUBLIC_PORTAL + "/rows/" + encodeURIComponent(rowId);
       var res = await fetch(url, {
         method: "GET",
-        cache: "no-store",
+        mode: "cors",
         headers: {
           "X-Appwrite-Project": APPWRITE_PROJECT_ID
         }
       });
-      if (!res.ok) return null;
-      return await res.json();
+      if (!res.ok) {
+        var errMsg = '';
+        try {
+          var errJson = await res.json();
+          if (errJson && errJson.message) errMsg = errJson.message;
+        } catch (parseErr) {}
+        return { ok: false, status: res.status, message: errMsg, row: null };
+      }
+      var parsedRow = await res.json();
+      return { ok: true, status: res.status, message: '', row: parsedRow };
     }
 
     async function verifyLiveQrSession(applyUiConfig) {
@@ -1421,16 +1429,35 @@
       }
 
       try {
-        var rawRow = await fetchPublicPortalRow(toSafeRowId(tenantUid));
-        if (!rawRow) {
+        var fetchResult = await fetchPublicPortalRow(toSafeRowId(tenantUid));
+        if (!fetchResult.ok || !fetchResult.row) {
+          if (fetchResult.status === 401 || fetchResult.status === 403) {
+            return {
+              ok: false,
+              reason: 'permission',
+              retryable: true,
+              title: 'Portal Permission Error (HTTP ' + fetchResult.status + ')',
+              message: 'Appwrite blocked public reading of the "public_portal" table. In Appwrite Console, add Read("any") permission to table "public_portal" (with Row Security disabled) and tap Retry Verification.'
+            };
+          }
+          if (fetchResult.status === 404) {
+            return {
+              ok: false,
+              reason: 'not_found',
+              retryable: true,
+              title: 'Kiosk Session Not Published',
+              message: 'No live QR session was found on the server yet (HTTP 404). Make sure the kiosk app is signed in to Appwrite, tap Refresh QR on the kiosk, and scan the updated QR code.'
+            };
+          }
           return {
             ok: false,
             reason: 'not_found',
             retryable: true,
-            title: 'Kiosk Session Unavailable',
-            message: 'Unable to verify this QR code with the reception kiosk right now. Please check your connection or scan the latest QR code on the kiosk.'
+            title: 'Kiosk Session Unavailable' + (fetchResult.status ? ' (HTTP ' + fetchResult.status + ')' : ''),
+            message: (fetchResult.message ? (fetchResult.message + ' — ') : '') + 'Unable to verify this QR code with the reception kiosk right now. Please tap Retry Verification or scan the latest QR code.'
           };
         }
+        var rawRow = fetchResult.row;
         var orgData = (rawRow && rawRow.data) ? rawRow.data : rawRow;
         var parsedBranches = null;
         if (typeof orgData.branchesJson === 'string' && orgData.branchesJson.trim()) {
@@ -1469,12 +1496,16 @@
         }
         return { ok: true, orgData: orgData, branch: activeMatch };
       } catch (e) {
+        var currentHost = (window.location && window.location.hostname) ? window.location.hostname : '';
+        var corsHint = currentHost
+          ? ('Could not reach Appwrite from "' + currentHost + '". Add "' + currentHost + '" as a Web Platform in Appwrite Console (Overview → Platforms → Add Platform → Web) to allow browser CORS requests, check your internet connection, and tap Retry Verification.')
+          : 'Could not reach the kiosk server to verify this QR link. Please check your internet connection and tap Retry Verification.';
         return {
           ok: false,
           reason: 'network',
           retryable: true,
           title: 'Verification Connection Error',
-          message: 'Could not reach the kiosk server to verify this QR link. Please check your internet connection and tap Retry Verification.'
+          message: corsHint
         };
       }
     }
@@ -1615,6 +1646,7 @@
       try {
         var writeRes = await fetch(createUrl, {
           method: "POST",
+          mode: "cors",
           headers: {
             "Content-Type": "application/json",
             "X-Appwrite-Project": APPWRITE_PROJECT_ID
@@ -1641,7 +1673,10 @@
             var errJson = await writeRes.json();
             if (errJson && errJson.message) serverMsg = ' — ' + errJson.message;
           } catch (parseErr) {}
-          showAlertMessage('Could not sync check-in with the kiosk server (HTTP ' + writeRes.status + serverMsg + '). Please verify the QR code is still active and try again.');
+          var permHint = (writeRes.status === 401 || writeRes.status === 403)
+            ? ' Enable Create("any") permission on the "visitors" table (with Row Security disabled) in Appwrite Console.'
+            : '';
+          showAlertMessage('Could not sync check-in with the kiosk server (HTTP ' + writeRes.status + serverMsg + ').' + permHint);
           if (btn) {
             btn.innerText = 'Complete Check-In & Sync to Kiosk';
             btn.disabled = false;
@@ -1649,7 +1684,11 @@
           return;
         }
       } catch (err) {
-        showAlertMessage('Network error while contacting the kiosk server. Please check your internet connection and try again.');
+        var submitHost = (window.location && window.location.hostname) ? window.location.hostname : '';
+        var submitCorsHint = submitHost
+          ? ('Network/CORS error from "' + submitHost + '". Make sure "' + submitHost + '" is added as a Web Platform in Appwrite Console and check your internet connection.')
+          : 'Network error while contacting the kiosk server. Please check your internet connection and try again.';
+        showAlertMessage(submitCorsHint);
         if (btn) {
           btn.innerText = 'Complete Check-In & Sync to Kiosk';
           btn.disabled = false;

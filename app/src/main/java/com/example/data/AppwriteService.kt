@@ -20,14 +20,17 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.ConnectionPool
 import okhttp3.Cookie
 import okhttp3.CookieJar
@@ -1234,8 +1237,15 @@ class AppwriteService(
         )
     }
 
+    private val immediateSyncTrigger = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    fun triggerImmediateSync() {
+        immediateSyncTrigger.tryEmit(Unit)
+    }
+
     fun startRealtimeMultiDeviceSync(
         scope: CoroutineScope,
+        getActiveTouchlessSession: (() -> String)? = null,
         onVisitorDeleted: (suspend (String) -> Unit)? = null,
         onVisitorUpsert: suspend (RemoteVisitorRecord) -> Unit
     ) {
@@ -1253,12 +1263,44 @@ class AppwriteService(
             syncPullMutex.withLock {
                 try {
                     val rows = listAllVisitorRows(uid)
+                    val seenRowIds = mutableSetOf<String>()
                     val remotePasses = mutableSetOf<String>()
                     for (data in rows) {
                         val parsed = parseVisitorRow(data) ?: continue
+                        if (parsed.remoteRowId.isNotBlank()) seenRowIds.add(parsed.remoteRowId)
                         remotePasses.add(parsed.entity.passNumber)
                         onVisitorUpsert(parsed)
                     }
+
+                    // Direct deterministic lookup for the active QR session row so web submissions
+                    // are picked up even if TablesDB query indexes lag or userId index isn't ready.
+                    val activeSession = getActiveTouchlessSession?.invoke()?.trim().orEmpty()
+                    var directPermissionError: String? = null
+                    if (activeSession.isNotBlank()) {
+                        val expectedRowId = toSafeRowId(activeSession)
+                        if (expectedRowId !in seenRowIds) {
+                            try {
+                                val directRow = tablesDB.getRow(
+                                    databaseId = DATABASE_ID,
+                                    tableId = TABLE_VISITORS,
+                                    rowId = expectedRowId
+                                )
+                                val mutable = directRow.data.toMutableMap()
+                                mutable["\$id"] = directRow.id
+                                parseVisitorRow(mutable)?.let { parsed ->
+                                    remotePasses.add(parsed.entity.passNumber)
+                                    onVisitorUpsert(parsed)
+                                }
+                            } catch (directErr: AppwriteException) {
+                                if (directErr.code == 401 || directErr.code == 403) {
+                                    directPermissionError =
+                                        "Appwrite blocked reading QR check-in (HTTP ${directErr.code}). Disable Row Security on 'visitors' and allow Read/Update/Delete for Users."
+                                }
+                            } catch (_: Exception) {
+                            }
+                        }
+                    }
+
                     if (knownPassNumbers.isNotEmpty()) {
                         val deleted = knownPassNumbers - remotePasses
                         for (pass in deleted) {
@@ -1267,7 +1309,7 @@ class AppwriteService(
                     }
                     knownPassNumbers.clear()
                     knownPassNumbers.addAll(remotePasses)
-                    _lastSyncDiagnostic.value = null
+                    _lastSyncDiagnostic.value = directPermissionError
                 } catch (e: Exception) {
                     Log.w(TAG, "Visitor sync poll notice: ${e.message}")
                     _lastSyncDiagnostic.value = "Visitor sync paused: ${e.message ?: "Check Appwrite table permissions"}"
@@ -1323,11 +1365,14 @@ class AppwriteService(
             Log.w(TAG, "WebSocket realtime setup note: ${e.message}")
         }
 
-        // Adaptive periodic sync loop: instant WebSocket push + relaxed fallback poll
+        // Responsive sync loop: instant WebSocket push + immediate manual wake + 5s fallback poll
         syncPollJob = scope.launch(Dispatchers.IO) {
             while (isActive) {
                 pullLatestOnce()
-                delay(if (isRealtimeSocketConnected) 20_000L else 6_000L)
+                val pollIntervalMs = if (isRealtimeSocketConnected) 8_000L else 5_000L
+                withTimeoutOrNull(pollIntervalMs) {
+                    immediateSyncTrigger.first()
+                }
             }
         }
     }

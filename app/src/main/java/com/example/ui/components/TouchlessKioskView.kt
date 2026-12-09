@@ -78,6 +78,7 @@ import coil.compose.AsyncImage
 import com.example.data.Branch
 import com.example.ui.VisitorViewModel
 import com.example.ui.theme.LiquidGlassCard
+import com.example.ui.theme.StatusError
 import com.example.ui.theme.StatusSuccess
 import com.example.ui.theme.liquidAppearAnimation
 import com.example.ui.theme.liquidButtonGlass
@@ -94,6 +95,8 @@ fun TouchlessKioskView(
 ) {
     val touchlessUrl by viewModel.touchlessQrUrl.collectAsState()
     val touchlessSessionId by viewModel.touchlessSessionId.collectAsState()
+    val currentUser by viewModel.currentUser.collectAsState()
+    val cloudSyncDiagnostic by viewModel.cloudSyncDiagnostic.collectAsState()
 
     val pulseTransition = rememberInfiniteTransition(label = "kioskListeningPulse")
     val dotScale by pulseTransition.animateFloat(
@@ -285,7 +288,10 @@ fun TouchlessKioskView(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     IconButton(
-                        onClick = { viewModel.refreshTouchlessSession() },
+                        onClick = {
+                            viewModel.refreshTouchlessSession()
+                            viewModel.syncWebEntriesNow()
+                        },
                         modifier = Modifier
                             .size(48.dp)
                             .liquidPressEffect()
@@ -298,6 +304,29 @@ fun TouchlessKioskView(
                             modifier = Modifier.size(18.dp)
                         )
                     }
+                }
+
+                val kioskCloudWarning = when {
+                    currentUser == null -> "Sign in to Appwrite in Admin Dashboard so visitors can verify and submit this QR code."
+                    !cloudSyncDiagnostic.isNullOrBlank() -> cloudSyncDiagnostic
+                    else -> null
+                }
+                if (!kioskCloudWarning.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = kioskCloudWarning,
+                        fontSize = 11.sp,
+                        lineHeight = 14.5.sp,
+                        color = StatusError,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(StatusError.copy(alpha = 0.12f))
+                            .border(1.dp, StatusError.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 10.dp, vertical = 7.dp)
+                            .testTag("banner_kiosk_cloud_warning")
+                    )
                 }
             }
         }

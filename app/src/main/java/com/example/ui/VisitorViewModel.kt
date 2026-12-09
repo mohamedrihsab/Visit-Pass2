@@ -740,9 +740,14 @@ class VisitorViewModel(
 
     private val remoteUpsertMutex = Mutex()
 
+    fun syncWebEntriesNow() {
+        appwriteService.triggerImmediateSync()
+    }
+
     fun startLiveMultiDeviceSync() {
         appwriteService.startRealtimeMultiDeviceSync(
             scope = viewModelScope,
+            getActiveTouchlessSession = { _touchlessSessionId.value },
             onVisitorDeleted = { passNumber ->
                 repository.deleteRemoteVisitorByPassNumber(passNumber)
             },
@@ -2351,8 +2356,15 @@ class VisitorViewModel(
         }
         _touchlessGithubUrl.value = candidate
         kioskPrefs.touchlessGithubPageUrl = candidate
+        publishLiveQrSessionToCloud()
+        val host = parsed.host?.trim().orEmpty()
         viewModelScope.launch {
-            _eventFlow.emit(UiEvent.ShowSnackbar("Touchless Portal HTTPS URL updated."))
+            val hint = if (host.isNotBlank()) {
+                "Portal URL saved. Ensure \"$host\" is added as a Web Platform in Appwrite Console."
+            } else {
+                "Touchless Portal HTTPS URL updated."
+            }
+            _eventFlow.emit(UiEvent.ShowSnackbar(hint))
         }
     }
 
