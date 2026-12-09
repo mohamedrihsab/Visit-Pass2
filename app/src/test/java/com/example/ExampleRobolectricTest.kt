@@ -665,4 +665,82 @@ class ExampleRobolectricTest {
     assertTrue(inactiveBranches.all { (it["activeQrSession"] as? String).isNullOrEmpty() })
     assertTrue(inactiveBranches.all { (it["activeQrUpdatedAtMs"] as? Long) == 0L })
   }
+
+  @Test
+  fun testCurrentTouchlessSessionPersistenceAndWebRegRowParsing() {
+    val prefs = createTestPrefs()
+    val session = "KS-SAIT-DXB-T01-A93F12C84E0B"
+    prefs.currentTouchlessSessionId = session
+    assertEquals(session, prefs.currentTouchlessSessionId)
+
+    val service = AppwriteService(prefs)
+    val webRow = mapOf<String, Any?>(
+      "\$id" to session,
+      "passNumber" to "WEB-REG-$session",
+      "fullName" to "Jane Visitor",
+      "mobileNumber" to "+971501234567",
+      "companyName" to "Acme Corp",
+      "visitType" to "Walk-In (QR)",
+      "department" to "PROJECTS",
+      "purpose" to "Meeting",
+      "timestamp" to 1765190000000L
+    )
+    val parsedWeb = service.parseVisitorRow(webRow)
+    assertTrue(parsedWeb != null)
+    assertEquals(session, parsedWeb!!.kioskSessionId)
+    assertEquals("WEB-REG-$session", parsedWeb.entity.passNumber)
+
+    val kioskRow = mapOf<String, Any?>(
+      "\$id" to "SAIT-DXB-260001",
+      "passNumber" to "SAIT-DXB-260001",
+      "fullName" to "Kiosk Guest",
+      "visitType" to "Walk-In",
+      "timestamp" to 1765190001000L
+    )
+    val parsedKiosk = service.parseVisitorRow(kioskRow)
+    assertTrue(parsedKiosk != null)
+    assertEquals("", parsedKiosk!!.kioskSessionId)
+
+    prefs.clearTenantLocalState()
+    assertEquals("", prefs.currentTouchlessSessionId)
+  }
+
+  @Test
+  fun testAppwriteDevIntegrationKeyValidation() {
+    assertFalse(com.example.data.AppwriteDevIntegration.isValidDevApiKey(null))
+    assertFalse(com.example.data.AppwriteDevIntegration.isValidDevApiKey(""))
+    assertFalse(com.example.data.AppwriteDevIntegration.isValidDevApiKey("short_key"))
+    assertFalse(com.example.data.AppwriteDevIntegration.isValidDevApiKey("APPWRITE_DEV_API_KEY_DEFAULT_VALUE"))
+    assertFalse(com.example.data.AppwriteDevIntegration.isValidDevApiKey("YOUR_APPWRITE_API_KEY_HERE_12345"))
+    assertFalse(com.example.data.AppwriteDevIntegration.isValidDevApiKey("MY_SECRET_KEY_PLACEHOLDER_12345"))
+    assertFalse(com.example.data.AppwriteDevIntegration.isValidDevApiKey("REPLACE_WITH_REAL_API_KEY_12345"))
+    assertTrue(com.example.data.AppwriteDevIntegration.isValidDevApiKey("standard_0123456789abcdef0123456789abcdef"))
+  }
+
+  @Test
+  fun testCompactTouchlessQrPassNumberFitsAppwriteSchema() {
+    val compactSession = "KS-DXB-T01-A93F12C8"
+    val webPassNumber = "WEB-REG-$compactSession"
+    assertTrue(compactSession.matches(Regex("^KS-[A-Z0-9-]+-T[A-Z0-9]+-[A-F0-9]{8,}$")))
+    assertTrue(webPassNumber.length <= 32)
+    assertTrue(AppwriteService.toSafeRowId(compactSession).length <= 36)
+
+    val prefs = createTestPrefs()
+    val service = AppwriteService(prefs)
+    val parsed = service.parseVisitorRow(
+      mapOf(
+        "\$id" to AppwriteService.toSafeRowId(compactSession),
+        "passNumber" to webPassNumber,
+        "fullName" to "Compact QR Guest",
+        "mobileNumber" to "+971501112233",
+        "companyName" to "SAIT Partner",
+        "visitType" to "Walk-In",
+        "timestamp" to 1765190005000L
+      )
+    )
+    assertTrue(parsed != null)
+    assertEquals(compactSession, parsed!!.kioskSessionId)
+    assertEquals("Walk-In (QR)", parsed.entity.visitType)
+  }
 }
+

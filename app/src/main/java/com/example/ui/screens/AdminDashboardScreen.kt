@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Business
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
@@ -59,6 +60,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Store
 import androidx.compose.material.icons.filled.SupportAgent
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.BrightnessAuto
@@ -90,6 +92,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.compose.ui.layout.ContentScale
 import coil.compose.AsyncImage
+import com.example.ui.components.AdminAccordionSection
 import com.example.ui.components.CompanyBrandLogoBadge
 import com.example.ui.components.SafetyInfoDialog
 import androidx.compose.material3.AlertDialog
@@ -196,11 +199,18 @@ fun AdminDashboardScreen(
     val oAuthStatusMessage by viewModel.oAuthStatusMessage.collectAsState()
     val isGoogleProviderDisabledError by viewModel.isGoogleProviderDisabledError.collectAsState()
     val isAuthResolved by viewModel.isAuthResolved.collectAsState()
+    val cloudSyncDiagnostic by viewModel.cloudSyncDiagnostic.collectAsState()
+    val isDevAppwriteActive = viewModel.isDevAppwriteActive
+    val isUsingDevFallbackUser = currentUser?.uid == com.example.data.AppwriteDevIntegration.DEV_USER_ID
     val hasAccountSession = currentUser != null
     val isUsingDefaultAdminPin = adminPin == KioskPreferences.DEFAULT_ADMIN_PIN
     val isUsingDefaultReceptionistPin = receptionistPin == KioskPreferences.DEFAULT_RECEPTIONIST_PIN
 
     var isVerifyingSessionGuard by remember { mutableStateOf(false) }
+    var expandedSectionId by remember { mutableStateOf<String?>(null) }
+    fun toggleAccordionSection(sectionId: String) {
+        expandedSectionId = if (expandedSectionId == sectionId) null else sectionId
+    }
     LaunchedEffect(Unit) {
         isVerifyingSessionGuard = true
         viewModel.verifySessionGuard()
@@ -376,95 +386,36 @@ fun AdminDashboardScreen(
 
     @Composable
     fun renderAppwriteAuthCard() {
-        LiquidGlassCard(
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("card_appwrite_cloud"),
-            cornerRadius = 22.dp,
-            elevated = !hasAccountSession
+        val statusLabel = when {
+            cloudSyncDiagnostic != null -> "Sync Alert"
+            isUsingDevFallbackUser -> "Dev Mode"
+            hasAccountSession -> "Signed In"
+            else -> "Sign In"
+        }
+        val statusTint = when {
+            cloudSyncDiagnostic != null -> StatusError
+            isCloudConnected -> StatusSuccess
+            else -> StatusWarning
+        }
+        val isAppwriteExpanded = !hasAccountSession || expandedSectionId == "appwrite_cloud"
+
+        AdminAccordionSection(
+            sectionId = "appwrite_cloud",
+            title = "Appwrite Cloud TablesDB",
+            subtitle = "${appwriteEndpoint.removePrefix("https://")} • $appwriteProjectId",
+            icon = Icons.Default.CloudDone,
+            iconTint = if (isCloudConnected) StatusSuccess else MaterialTheme.colorScheme.primary,
+            subtitleMonospace = true,
+            badgeText = statusLabel,
+            badgeColor = statusTint,
+            elevated = !hasAccountSession,
+            expanded = isAppwriteExpanded,
+            onToggle = {
+                if (hasAccountSession) toggleAccordionSection("appwrite_cloud")
+            },
+            modifier = Modifier.testTag("card_appwrite_cloud")
         ) {
-            Column(modifier = Modifier.padding(14.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f, fill = false)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .liquidInnerGlass(
-                                    shape = RoundedCornerShape(10.dp),
-                                    cornerRadius = 10.dp,
-                                    accentColor = if (isCloudConnected) StatusSuccess else MaterialTheme.colorScheme.primary
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.CloudDone,
-                                contentDescription = null,
-                                tint = if (isCloudConnected) StatusSuccess else MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Column(modifier = Modifier.weight(1f, fill = false)) {
-                            Text(
-                                text = "Appwrite Cloud TablesDB",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${appwriteEndpoint.removePrefix("https://")} • $appwriteProjectId",
-                                fontSize = 10.sp,
-                                fontFamily = FontFamily.Monospace,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.width(6.dp))
-
-                    val statusLabel = if (hasAccountSession) "Signed In" else "Sign In Required"
-                    val statusTint = if (isCloudConnected) StatusSuccess else StatusWarning
-
-                    Row(
-                        modifier = Modifier
-                            .liquidInnerGlass(
-                                shape = RoundedCornerShape(8.dp),
-                                cornerRadius = 8.dp,
-                                accentColor = statusTint
-                            )
-                            .padding(horizontal = 6.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(statusTint)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = statusLabel,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = statusTint,
-                            maxLines = 1
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
+            Column(modifier = Modifier.fillMaxWidth()) {
                 if (hasAccountSession) {
                     Row(
                         modifier = Modifier
@@ -555,6 +506,66 @@ fun AdminDashboardScreen(
                             Text("Verify Cloud TablesDB Sync", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
+
+                    if (isDevAppwriteActive) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
+                                .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Build,
+                                    contentDescription = "Development integration active",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "Appwrite Development Integration Active",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            Text(
+                                text = "Temporary dev mode is enabled via Secrets (APPWRITE_DEV_API_KEY). Remove this secret before production release.",
+                                fontSize = 10.5.sp,
+                                lineHeight = 14.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            OutlinedButton(
+                                onClick = {
+                                    isProvisioningAppwrite = true
+                                    appwriteStatusMessage = null
+                                    viewModel.provisionDevAppwriteSchema { res ->
+                                        isProvisioningAppwrite = false
+                                        appwriteStatusMessage = if (res.isSuccess) {
+                                            true to (res.getOrNull() ?: "Appwrite tables and QR permissions verified.")
+                                        } else {
+                                            false to (res.exceptionOrNull()?.message ?: "Schema provisioning failed.")
+                                        }
+                                    }
+                                },
+                                enabled = !isProvisioningAppwrite,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 42.dp)
+                                    .testTag("btn_provision_dev_appwrite")
+                            ) {
+                                Icon(imageVector = Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Provision Tables & Web QR Permissions", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
                 } else {
                     Row(
                         modifier = Modifier
@@ -633,6 +644,25 @@ fun AdminDashboardScreen(
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White
                             )
+                        }
+                    }
+
+                    if (isDevAppwriteActive) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = {
+                                appwriteStatusMessage = null
+                                viewModel.activateDevAppwriteSession()
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 44.dp)
+                                .testTag("btn_reconnect_dev_appwrite")
+                        ) {
+                            Icon(imageVector = Icons.Default.Build, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Reconnect Appwrite Dev Integration", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
 
@@ -905,6 +935,33 @@ fun AdminDashboardScreen(
                     )
                 }
 
+                cloudSyncDiagnostic?.takeIf { it.isNotBlank() }?.let { diag ->
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(StatusError.copy(alpha = 0.12f), RoundedCornerShape(10.dp))
+                            .border(1.dp, StatusError.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                            .testTag("banner_appwrite_sync_diagnostic"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Warning,
+                            contentDescription = "Appwrite sync issue",
+                            tint = StatusError,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = diag,
+                            fontSize = 11.sp,
+                            lineHeight = 14.5.sp,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+
                 Spacer(modifier = Modifier.height(8.dp))
 
                 TextButton(
@@ -1120,7 +1177,7 @@ fun AdminDashboardScreen(
             .padding(contentPadding)
             .testTag("admin_dashboard_screen"),
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item(key = "appwrite_auth_card_top") {
             if (isVerifyingSessionGuard && !isAuthResolved) {
@@ -1266,64 +1323,20 @@ fun AdminDashboardScreen(
         if (hasAccountSession) {
         // Kiosk Device Lockdown: Home Launcher & Notification Panel Access Control
         item(key = "kiosk_lockdown_card") {
-            LiquidGlassCard(
+            AdminAccordionSection(
+                sectionId = "kiosk_lockdown",
+                title = "Kiosk Launcher & Panel Lock",
+                subtitle = "Restrict device to SAIT Pass+ in Kiosk Mode",
+                icon = Icons.Default.PhonelinkLock,
+                badgeText = if (isDefaultHomeLauncher || disableNotificationPanel) "Locked" else "Standard",
+                badgeColor = if (isDefaultHomeLauncher || disableNotificationPanel) StatusSuccess else MaterialTheme.colorScheme.onSurfaceVariant,
+                expanded = expandedSectionId == "kiosk_lockdown",
+                onToggle = { toggleAccordionSection("kiosk_lockdown") },
                 modifier = Modifier
-                    .fillMaxWidth()
                     .liquidAppearAnimation(delayMillis = 25)
-                    .testTag("card_kiosk_lockdown"),
-                cornerRadius = 22.dp,
-                elevated = false
+                    .testTag("card_kiosk_lockdown")
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f, fill = false)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .liquidInnerGlass(
-                                        shape = RoundedCornerShape(10.dp),
-                                        cornerRadius = 10.dp,
-                                        accentColor = MaterialTheme.colorScheme.primary
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.PhonelinkLock,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f, fill = false)) {
-                                Text(
-                                    text = "Kiosk Launcher & Panel Lock",
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "Restrict device to SAIT Pass+ in Kiosk Mode",
-                                    fontSize = 11.5.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
+                Column(modifier = Modifier.fillMaxWidth()) {
                     // Live Status Badges
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1605,64 +1618,19 @@ fun AdminDashboardScreen(
 
         // Active Branch Selection Card
         item(key = "active_branch_card") {
-            LiquidGlassCard(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .liquidAppearAnimation(delayMillis = 35),
-                cornerRadius = 22.dp,
-                elevated = false
+            AdminAccordionSection(
+                sectionId = "active_branch",
+                title = "Active Device Branch",
+                subtitle = "Current: ${activeBranch.name} (${activeBranch.countryCode})",
+                subtitleColor = MaterialTheme.colorScheme.primary,
+                icon = Icons.Default.Business,
+                badgeText = activeBranch.shortCode,
+                badgeColor = MaterialTheme.colorScheme.primary,
+                expanded = expandedSectionId == "active_branch",
+                onToggle = { toggleAccordionSection("active_branch") },
+                modifier = Modifier.liquidAppearAnimation(delayMillis = 35)
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f, fill = false)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .liquidInnerGlass(
-                                        shape = RoundedCornerShape(10.dp),
-                                        cornerRadius = 10.dp,
-                                        accentColor = MaterialTheme.colorScheme.primary
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Business,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f, fill = false)) {
-                                Text(
-                                    text = "Active Device Branch",
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "Current: ${activeBranch.name} (${activeBranch.countryCode})",
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
+                Column(modifier = Modifier.fillMaxWidth()) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         branches.forEach { branch ->
                             val isSelected = branch.id == activeBranch.id || branch.name == activeBranch.name
@@ -1740,58 +1708,25 @@ fun AdminDashboardScreen(
 
         // Appearance & Display Theme Card
         item(key = "theme_settings_card") {
-            LiquidGlassCard(
+            val activeThemeLabel = when (themeMode) {
+                KioskPreferences.THEME_DARK -> "Dark"
+                KioskPreferences.THEME_SYSTEM -> "System"
+                else -> "Light"
+            }
+            AdminAccordionSection(
+                sectionId = "appearance_theme",
+                title = "Appearance & Theme",
+                subtitle = "Liquid Glass 2.0 Light & Dark Mode Palette",
+                icon = Icons.Default.Palette,
+                badgeText = activeThemeLabel,
+                badgeColor = MaterialTheme.colorScheme.primary,
+                expanded = expandedSectionId == "appearance_theme",
+                onToggle = { toggleAccordionSection("appearance_theme") },
                 modifier = Modifier
-                    .fillMaxWidth()
                     .liquidAppearAnimation(delayMillis = 60)
-                    .testTag("card_theme_settings"),
-                cornerRadius = 22.dp,
-                elevated = false
+                    .testTag("card_theme_settings")
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .liquidInnerGlass(
-                                    shape = RoundedCornerShape(10.dp),
-                                    cornerRadius = 10.dp,
-                                    accentColor = MaterialTheme.colorScheme.primary
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Palette,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f, fill = false)) {
-                            Text(
-                                text = "Appearance & Theme",
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "Liquid Glass 2.0 Light & Dark Mode Palette",
-                                fontSize = 11.5.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
+                Column(modifier = Modifier.fillMaxWidth()) {
                     val themeOptions = listOf(
                         Triple(KioskPreferences.THEME_LIGHT, "Light Theme (Crystal Sky Glass)", Icons.Default.LightMode),
                         Triple(KioskPreferences.THEME_DARK, "Dark Theme (Midnight Sapphire Glass)", Icons.Default.DarkMode),
@@ -1922,94 +1857,53 @@ fun AdminDashboardScreen(
 
         // Signed-in Appwrite Auth Card is displayed at top of Dashboard
 
-        // Branch & Department Management Header Card (Flattened for Smooth LazyColumn Scrolling)
+        // Branch & Department Management Accordion Header Card
         item(key = "branch_mgmt_header") {
-            LiquidGlassCard(
-                modifier = Modifier.fillMaxWidth(),
-                cornerRadius = 22.dp,
-                elevated = false
+            AdminAccordionSection(
+                sectionId = "branches_mgmt",
+                title = "Branches, Logos & Safety Info",
+                subtitle = "${branches.size} Branches • Synced to Appwrite TablesDB",
+                subtitleColor = if (hasAccountSession) StatusSuccess else StatusWarning,
+                icon = Icons.Default.Business,
+                badgeText = "${branches.size} Sites",
+                badgeColor = MaterialTheme.colorScheme.primary,
+                expanded = expandedSectionId == "branches_mgmt",
+                onToggle = { toggleAccordionSection("branches_mgmt") }
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f, fill = false)) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .liquidInnerGlass(
-                                        shape = RoundedCornerShape(10.dp),
-                                        cornerRadius = 10.dp,
-                                        accentColor = MaterialTheme.colorScheme.primary
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Business,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Branches, Logos & Safety Info",
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 2,
-                                    lineHeight = 17.sp
-                                )
-                                Text(
-                                    text = if (hasAccountSession) "Synced to Appwrite TablesDB • Unlocked" else "Locked — Sign in to Appwrite above to add or edit branches",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = if (hasAccountSession) StatusSuccess else StatusWarning,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.width(8.dp))
-
-                        Button(
-                            onClick = {
-                                newBranchName = ""
-                                newBranchShortCode = ""
-                                newBranchCity = ""
-                                newBranchSubtitle = ""
-                                newBranchCountryCode = "+971"
-                                newBranchFacilityLocation = ""
-                                showAddBranchDialog = true
-                            },
-                            enabled = hasAccountSession,
-                            shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color.Transparent,
-                                contentColor = Color.White,
-                                disabledContainerColor = Color.Transparent,
-                                disabledContentColor = Color.White.copy(alpha = 0.7f)
-                            ),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                            modifier = Modifier
-                                .heightIn(min = 36.dp)
-                                .liquidButtonGlass(cornerRadius = 10.dp, enabled = hasAccountSession)
-                                .testTag("btn_add_branch")
-                        ) {
-                            Icon(imageVector = Icons.Default.Add, contentDescription = null, modifier = Modifier.size(15.dp), tint = Color.White)
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Add Branch", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1)
-                        }
-                    }
+                Button(
+                    onClick = {
+                        newBranchName = ""
+                        newBranchShortCode = ""
+                        newBranchCity = ""
+                        newBranchSubtitle = ""
+                        newBranchCountryCode = "+971"
+                        newBranchFacilityLocation = ""
+                        showAddBranchDialog = true
+                    },
+                    enabled = hasAccountSession,
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color.Transparent,
+                        contentColor = Color.White,
+                        disabledContainerColor = Color.Transparent,
+                        disabledContentColor = Color.White.copy(alpha = 0.7f)
+                    ),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 42.dp)
+                        .liquidButtonGlass(cornerRadius = 10.dp, enabled = hasAccountSession)
+                        .testTag("btn_add_branch")
+                ) {
+                    Icon(imageVector = Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Add New Branch / Company", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1)
                 }
             }
         }
 
-        // Individual Branch Cards as Separate LazyColumn Items for Smooth 60fps Scrolling
+        // Individual Branch Cards shown only when Branches accordion is expanded
+        if (expandedSectionId == "branches_mgmt") {
         items(
             items = branches,
             key = { branch -> "branch_card_${branch.id}" }
@@ -2380,82 +2274,49 @@ fun AdminDashboardScreen(
                 }
             }
         }
+        } // end if (expandedSectionId == "branches_mgmt")
 
         // Purpose of Visit Options Management Card
         item(key = "visit_purposes_card") {
-            LiquidGlassCard(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("card_visit_purposes"),
-                cornerRadius = 22.dp,
-                elevated = false
+            AdminAccordionSection(
+                sectionId = "visit_purposes",
+                title = "Purpose of Visit Options",
+                subtitle = "Registration Form Purpose Selector (${visitPurposes.size} Active)",
+                icon = Icons.Default.Settings,
+                iconTint = MaterialTheme.colorScheme.secondary,
+                badgeText = "${visitPurposes.size} Options",
+                badgeColor = MaterialTheme.colorScheme.secondary,
+                expanded = expandedSectionId == "visit_purposes",
+                onToggle = { toggleAccordionSection("visit_purposes") },
+                modifier = Modifier.testTag("card_visit_purposes")
             ) {
-                Column(modifier = Modifier.padding(20.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Button(
+                        onClick = {
+                            newPurposeNameInput = ""
+                            showAddPurposeDialog = true
+                        },
+                        enabled = hasAccountSession,
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color.Transparent,
+                            contentColor = Color.White,
+                            disabledContainerColor = Color.Transparent,
+                            disabledContentColor = Color.White.copy(alpha = 0.7f)
+                        ),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 40.dp)
+                            .liquidButtonGlass(cornerRadius = 10.dp, enabled = hasAccountSession)
+                            .testTag("btn_add_visit_purpose")
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .liquidInnerGlass(
-                                        shape = RoundedCornerShape(12.dp),
-                                        cornerRadius = 12.dp,
-                                        accentColor = MaterialTheme.colorScheme.secondary
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Settings,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.secondary,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column {
-                                Text(
-                                    text = "Purpose of Visit Options",
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "Registration Form Purpose Selector (${visitPurposes.size} Active)",
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-
-                        Button(
-                            onClick = {
-                                newPurposeNameInput = ""
-                                showAddPurposeDialog = true
-                            },
-                            enabled = hasAccountSession,
-                            shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color.Transparent,
-                                contentColor = Color.White,
-                                disabledContainerColor = Color.Transparent,
-                                disabledContentColor = Color.White.copy(alpha = 0.7f)
-                            ),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            modifier = Modifier
-                                .height(38.dp)
-                                .liquidButtonGlass(cornerRadius = 10.dp, enabled = hasAccountSession)
-                                .testTag("btn_add_visit_purpose")
-                        ) {
-                            Icon(imageVector = Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Add Purpose", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                        }
+                        Icon(imageVector = Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Add Purpose", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
                     }
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
 
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -2537,53 +2398,17 @@ fun AdminDashboardScreen(
 
         // Automated Department Email Notification Groups Card
         item(key = "email_alerts_card") {
-            LiquidGlassCard(
-                modifier = Modifier.fillMaxWidth(),
-                cornerRadius = 22.dp,
-                elevated = false
+            AdminAccordionSection(
+                sectionId = "email_alerts",
+                title = "Automated Email Alerts",
+                subtitle = "Per Department & Company Recipients",
+                icon = Icons.Default.Email,
+                badgeText = "${departmentEmails.size} Rules",
+                badgeColor = MaterialTheme.colorScheme.primary,
+                expanded = expandedSectionId == "email_alerts",
+                onToggle = { toggleAccordionSection("email_alerts") }
             ) {
-                Column(modifier = Modifier.padding(20.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .liquidInnerGlass(
-                                        shape = RoundedCornerShape(10.dp),
-                                        cornerRadius = 10.dp,
-                                        tint = MaterialTheme.colorScheme.primary
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Email,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column {
-                                Text(
-                                    text = "Automated Email Alerts",
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "Per Department & Company Recipients",
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
+                Column(modifier = Modifier.fillMaxWidth()) {
 
                     // Selected Branch Tabs / Filter (State hoisted to top of AdminDashboardScreen)
                     val currentSelectedBranch = branches.find { it.id == selectedEmailBranchId } ?: branches.first()
@@ -2701,53 +2526,18 @@ fun AdminDashboardScreen(
 
         // Outgoing Mail Server (SMTP) & Automated Delivery Engine Card
         item(key = "smtp_settings_card") {
-            LiquidGlassCard(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("card_smtp_settings"),
-                cornerRadius = 22.dp,
-                elevated = false
+            AdminAccordionSection(
+                sectionId = "smtp_settings",
+                title = "Outgoing Mail Server (SMTP)",
+                subtitle = "Automated Dispatch via SMTP & Appwrite",
+                icon = Icons.Default.Dns,
+                badgeText = if (smtpEnabled) "SMTP On" else if (smtpFirebaseEnabled) "Cloud Log" else "Off",
+                badgeColor = if (smtpEnabled || smtpFirebaseEnabled) StatusSuccess else MaterialTheme.colorScheme.onSurfaceVariant,
+                expanded = expandedSectionId == "smtp_settings",
+                onToggle = { toggleAccordionSection("smtp_settings") },
+                modifier = Modifier.testTag("card_smtp_settings")
             ) {
-                Column(modifier = Modifier.padding(20.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .liquidInnerGlass(
-                                    shape = RoundedCornerShape(12.dp),
-                                    cornerRadius = 12.dp,
-                                    tint = MaterialTheme.colorScheme.primary
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Dns,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column {
-                            Text(
-                                text = "Outgoing Mail Server (SMTP)",
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "Automated Dispatch via SMTP & Appwrite",
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
+                Column(modifier = Modifier.fillMaxWidth()) {
                     // Option A: Appwrite Cloud Email Log
                     Box(
                         modifier = Modifier
@@ -3331,46 +3121,16 @@ fun AdminDashboardScreen(
 
         // Google Drive Storage & Cloud Backup Card
         item(key = "google_drive_card") {
-            LiquidGlassCard(
-                modifier = Modifier.fillMaxWidth(),
-                cornerRadius = 22.dp,
-                elevated = false
+            AdminAccordionSection(
+                sectionId = "google_drive",
+                title = "Save Data to Google Drive",
+                subtitle = "Export CSV visitor logbook backup",
+                icon = Icons.Default.FolderShared,
+                iconTint = MaterialTheme.colorScheme.secondary,
+                expanded = expandedSectionId == "google_drive",
+                onToggle = { toggleAccordionSection("google_drive") }
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .liquidInnerGlass(
-                                    shape = RoundedCornerShape(10.dp),
-                                    cornerRadius = 10.dp,
-                                    tint = MaterialTheme.colorScheme.secondary
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.FolderShared,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = "Save Data to Google Drive",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
+                Column(modifier = Modifier.fillMaxWidth()) {
                     Button(
                         onClick = {
                             val csvContent = viewModel.getCsvData()
@@ -3441,61 +3201,20 @@ fun AdminDashboardScreen(
                 )
             }
 
-            LiquidGlassCard(
-                modifier = Modifier.fillMaxWidth(),
-                cornerRadius = 22.dp,
-                elevated = false
+            AdminAccordionSection(
+                sectionId = "touchless_qr",
+                title = "Touchless Mobile Check-In (QR)",
+                subtitle = "Allow visitors to register from their smartphone",
+                icon = Icons.Default.Sensors,
+                badgeText = if (isTouchlessMode) "Touchless" else "Standard",
+                badgeColor = if (isTouchlessMode) StatusSuccess else MaterialTheme.colorScheme.onSurfaceVariant,
+                expanded = expandedSectionId == "touchless_qr",
+                onToggle = { toggleAccordionSection("touchless_qr") }
             ) {
                 Column(
-                    modifier = Modifier.padding(14.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f, fill = false)) {
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .liquidInnerGlass(
-                                        shape = RoundedCornerShape(10.dp),
-                                        cornerRadius = 10.dp,
-                                        tint = MaterialTheme.colorScheme.primary
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Sensors,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f, fill = false)) {
-                                Text(
-                                    text = "Touchless Mobile Check-In (QR)",
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "Allow visitors to register from their smartphone",
-                                    fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
                     // Default Mode Toggle
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -3683,24 +3402,22 @@ fun AdminDashboardScreen(
 
         // Kiosk Configuration & Security Settings
         item(key = "kiosk_security_settings_card") {
-            LiquidGlassCard(
-                modifier = Modifier.fillMaxWidth(),
-                cornerRadius = 22.dp,
-                elevated = false
+            val hasDefaultPin = isUsingDefaultAdminPin || isUsingDefaultReceptionistPin
+            AdminAccordionSection(
+                sectionId = "kiosk_security",
+                title = "Kiosk Terminal & Security Settings",
+                subtitle = "PIN access, auto-reset timer & display sleep policy",
+                icon = Icons.Default.Security,
+                iconTint = if (hasDefaultPin) StatusWarning else MaterialTheme.colorScheme.primary,
+                badgeText = if (hasDefaultPin) "PIN Alert" else "Secured",
+                badgeColor = if (hasDefaultPin) StatusWarning else StatusSuccess,
+                expanded = expandedSectionId == "kiosk_security",
+                onToggle = { toggleAccordionSection("kiosk_security") }
             ) {
                 Column(
-                    modifier = Modifier.padding(14.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(
-                        text = "Kiosk Terminal & Security Settings",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-
                     if (isUsingDefaultAdminPin || isUsingDefaultReceptionistPin) {
                         val affected = when {
                             isUsingDefaultAdminPin && isUsingDefaultReceptionistPin -> "Admin and Receptionist PINs are"

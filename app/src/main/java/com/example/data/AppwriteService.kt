@@ -20,6 +20,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -339,6 +342,16 @@ class AppwriteService(
             }
         }
 
+    // Separate development-only client carrying X-Appwrite-Key exclusively for TablesDB operations
+    // so Account OAuth2/Email session endpoints on sessionClient are never affected.
+    private fun buildDevTablesClient(appContext: Context): Client? {
+        if (!AppwriteDevIntegration.isEnabled) return null
+        val client = Client(appContext.applicationContext)
+            .setEndpoint(runtimeEndpoint)
+            .setProject(runtimeProjectId)
+        return if (AppwriteDevIntegration.applyDevAuthHeader(client)) client else null
+    }
+
     // Primary user-session client for Appwrite Account login (Google OAuth / Email) & TablesDB operations
     @Volatile
     private var sessionClient: Client? = context?.let { buildSessionClient(it) }
@@ -347,20 +360,37 @@ class AppwriteService(
     private var sessionTablesDB: TablesDB? = sessionClient?.let { TablesDB(it) }
 
     @Volatile
+    private var devTablesDB: TablesDB? = context?.let { buildDevTablesClient(it) }?.let { TablesDB(it) }
+
+    @Volatile
     private var accountService: Account? = sessionClient?.let { Account(it) }
 
     private val tablesDB: TablesDB
-        get() = sessionTablesDB ?: throw IllegalStateException("Appwrite Client requires Android Context.")
+        get() = devTablesDB ?: sessionTablesDB ?: throw IllegalStateException("Appwrite Client requires Android Context.")
 
     private val account: Account
         get() = accountService ?: throw IllegalStateException("Appwrite Account requires Android Context.")
 
+    val isDevIntegrationActive: Boolean
+        get() = AppwriteDevIntegration.isEnabled
+
+    private val _lastSyncDiagnostic = MutableStateFlow<String?>(null)
+    val lastSyncDiagnostic: StateFlow<String?> = _lastSyncDiagnostic.asStateFlow()
+
+    @Volatile
+    private var devUserManuallySignedOut = false
+
+    @Volatile
+    private var hasAutoProvisionedDevSchema = false
+
     fun reloadRuntimeConfig() {
         runtimeEndpoint = resolveEndpoint()
         runtimeProjectId = resolveProjectId()
+        hasAutoProvisionedDevSchema = false
         val rebuilt = context?.let { buildSessionClient(it) }
         sessionClient = rebuilt
         sessionTablesDB = rebuilt?.let { TablesDB(it) }
+        devTablesDB = context?.let { buildDevTablesClient(it) }?.let { TablesDB(it) }
         accountService = rebuilt?.let { Account(it) }
     }
 
@@ -423,26 +453,63 @@ class AppwriteService(
             .build()
     }
 
+    suspend fun provisionDevTablesAndPermissions(force: Boolean = false): Result<String> = withContext(Dispatchers.IO) {
+        if (!AppwriteDevIntegration.isEnabled) {
+            return@withContext Result.failure(
+                IllegalStateException("Development Appwrite API key is not configured.")
+            )
+        }
+        if (!force && hasAutoProvisionedDevSchema) {
+            return@withContext Result.success("Appwrite dev tables & QR permissions already verified.")
+        }
+        val result = AppwriteDevIntegration.ensureDatabaseTablesAndPermissions(
+            endpoint = runtimeEndpoint,
+            projectId = runtimeProjectId
+        )
+        result.onSuccess {
+            hasAutoProvisionedDevSchema = true
+            _lastSyncDiagnostic.value = null
+        }.onFailure { err ->
+            _lastSyncDiagnostic.value = err.message ?: "Appwrite dev schema provisioning failed."
+        }
+        result
+    }
+
+    suspend fun activateDevIntegrationSession(): AppwriteUser? = withContext(Dispatchers.IO) {
+        authMutex.withLock {
+            if (!AppwriteDevIntegration.isEnabled) return@withLock null
+            devUserManuallySignedOut = false
+            val devUser = AppwriteDevIntegration.devUser
+            signedInAccountUser = devUser
+            devUser
+        }
+    }
+
     suspend fun restoreSession(): AppwriteUser? = withContext(Dispatchers.IO) {
         authMutex.withLock {
-            val acc = accountService ?: run {
-                signedInAccountUser = null
-                return@withLock null
+            val acc = accountService
+            if (acc != null) {
+                try {
+                    val user = acc.get()
+                    syncClientSessionCookiesAndHeaders()
+                    val mapped = AppwriteUser(
+                        uid = user.id,
+                        email = user.email,
+                        displayName = user.name.ifBlank { user.email }
+                    )
+                    devUserManuallySignedOut = false
+                    signedInAccountUser = mapped
+                    return@withLock mapped
+                } catch (_: Exception) {
+                }
             }
-            try {
-                val user = acc.get()
-                syncClientSessionCookiesAndHeaders()
-                val mapped = AppwriteUser(
-                    uid = user.id,
-                    email = user.email,
-                    displayName = user.name.ifBlank { user.email }
-                )
-                signedInAccountUser = mapped
-                mapped
-            } catch (_: Exception) {
-                signedInAccountUser = null
-                null
+            if (AppwriteDevIntegration.isEnabled && !devUserManuallySignedOut) {
+                val devUser = AppwriteDevIntegration.devUser
+                signedInAccountUser = devUser
+                return@withLock devUser
             }
+            signedInAccountUser = null
+            null
         }
     }
 
@@ -659,7 +726,9 @@ class AppwriteService(
             } catch (_: Exception) {
             }
             lastConsumedOAuthSecret = null
+            devUserManuallySignedOut = true
             signedInAccountUser = null
+            _lastSyncDiagnostic.value = null
             prefs.clearAppwriteSessionAuth()
             sessionCookieJar.clear()
             try {
@@ -673,6 +742,7 @@ class AppwriteService(
             val rebuilt = context?.let { buildSessionClient(it) }
             sessionClient = rebuilt
             sessionTablesDB = rebuilt?.let { TablesDB(it) }
+            devTablesDB = context?.let { buildDevTablesClient(it) }?.let { TablesDB(it) }
             accountService = rebuilt?.let { Account(it) }
             Result.success(Unit)
         }
@@ -726,10 +796,12 @@ class AppwriteService(
                 rowId = rowId,
                 data = payload
             )
+            _lastSyncDiagnostic.value = null
             Log.d(TAG, "Visitor synced to Appwrite TablesDB: $rowId")
             Result.success(rowId)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to save visitor to Appwrite", e)
+            _lastSyncDiagnostic.value = "Cloud visitor save failed: ${e.message ?: "Appwrite error"}"
             Result.failure(e)
         }
     }
@@ -903,10 +975,41 @@ class AppwriteService(
                 rowId = tenantRowId,
                 data = publicPayload
             )
+            _lastSyncDiagnostic.value = null
             Result.success(Unit)
         } catch (e: Exception) {
             Log.w(TAG, "Failed to publish active QR session to Appwrite: ${e.message}")
+            _lastSyncDiagnostic.value = "QR portal publish failed: ${e.message ?: "Appwrite error"}"
             Result.failure(e)
+        }
+    }
+
+    suspend fun fetchActiveQrSessionFromCloud(preferredBranchId: String? = null): String? = withContext(Dispatchers.IO) {
+        val uid = currentUserId ?: return@withContext null
+        try {
+            val tenantRowId = toSafeRowId(uid, "ORG")
+            val row = tablesDB.getRow(
+                databaseId = DATABASE_ID,
+                tableId = TABLE_PUBLIC_PORTAL,
+                rowId = tenantRowId
+            )
+            val branchesJson = row.data["branchesJson"] as? String ?: return@withContext null
+            val arr = JSONArray(branchesJson)
+            var fallbackSession: String? = null
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val session = obj.optString("activeQrSession").trim()
+                if (session.isBlank()) continue
+                if (!preferredBranchId.isNullOrBlank() && obj.optString("id").equals(preferredBranchId, ignoreCase = true)) {
+                    return@withContext session
+                }
+                if (fallbackSession == null) {
+                    fallbackSession = session
+                }
+            }
+            fallbackSession
+        } catch (_: Exception) {
+            null
         }
     }
 
@@ -1026,11 +1129,12 @@ class AppwriteService(
         }
     }
 
-    private suspend fun listAllVisitorRows(uid: String): List<Map<String, Any?>> {
+    private suspend fun fetchRowsPaged(baseQueries: List<String>): List<Map<String, Any?>> {
         val collected = mutableListOf<Map<String, Any?>>()
         var cursor: String? = null
         while (true) {
-            val queries = mutableListOf(Query.limit(100), Query.orderDesc("timestamp"), Query.equal("userId", uid))
+            val queries = mutableListOf(Query.limit(100))
+            queries.addAll(baseQueries)
             if (cursor != null) {
                 queries.add(Query.cursorAfter(cursor))
             }
@@ -1051,7 +1155,25 @@ class AppwriteService(
         return collected
     }
 
-    private fun parseVisitorRow(data: Map<String, Any?>): RemoteVisitorRecord? {
+    private suspend fun listAllVisitorRows(uid: String): List<Map<String, Any?>> {
+        return try {
+            fetchRowsPaged(listOf(Query.orderDesc("timestamp"), Query.equal("userId", uid)))
+        } catch (e: AppwriteException) {
+            if (e.code != 400) throw e
+            // Fallback when timestamp/userId indexes are still building or absent in TablesDB
+            try {
+                fetchRowsPaged(listOf(Query.equal("userId", uid)))
+                    .sortedByDescending { (it["timestamp"] as? Number)?.toLong() ?: 0L }
+            } catch (inner: AppwriteException) {
+                if (inner.code != 400) throw inner
+                fetchRowsPaged(emptyList())
+                    .filter { (it["userId"] as? String)?.trim() == uid }
+                    .sortedByDescending { (it["timestamp"] as? Number)?.toLong() ?: 0L }
+            }
+        }
+    }
+
+    internal fun parseVisitorRow(data: Map<String, Any?>): RemoteVisitorRecord? {
         val fullName = (data["fullName"] as? String)?.trim() ?: return null
         if (fullName.isBlank()) return null
         val rowId = (data["\$id"] as? String) ?: ""
@@ -1061,7 +1183,14 @@ class AppwriteService(
         val mobileNumber = (data["mobileNumber"] as? String) ?: ""
         val companyName = (data["companyName"] as? String) ?: ""
         val rawVisitType = (data["visitType"] as? String) ?: "Walk-In"
-        val kioskSessionId = (data["kioskSessionId"] as? String)?.trim() ?: ""
+        val explicitSession = (data["kioskSessionId"] as? String)?.trim().orEmpty()
+        val passSession = if (passNumber.startsWith("WEB-REG-KS-", ignoreCase = true)) {
+            passNumber.substring("WEB-REG-".length).trim()
+        } else {
+            ""
+        }
+        val rowIdSession = if (rowId.startsWith("KS-", ignoreCase = true)) rowId.trim() else ""
+        val kioskSessionId = explicitSession.ifBlank { passSession }.ifBlank { rowIdSession }
         val isQrEntry = rawVisitType.contains("(QR)", ignoreCase = true) ||
             passNumber.startsWith("WEB-REG-", ignoreCase = true) ||
             kioskSessionId.isNotBlank()
@@ -1118,26 +1247,31 @@ class AppwriteService(
         val uid = currentUserId ?: return
 
         val knownPassNumbers = mutableSetOf<String>()
+        val syncPullMutex = Mutex()
 
         suspend fun pullLatestOnce() {
-            try {
-                val rows = listAllVisitorRows(uid)
-                val remotePasses = mutableSetOf<String>()
-                for (data in rows) {
-                    val parsed = parseVisitorRow(data) ?: continue
-                    remotePasses.add(parsed.entity.passNumber)
-                    onVisitorUpsert(parsed)
-                }
-                if (knownPassNumbers.isNotEmpty()) {
-                    val deleted = knownPassNumbers - remotePasses
-                    for (pass in deleted) {
-                        onVisitorDeleted?.invoke(pass)
+            syncPullMutex.withLock {
+                try {
+                    val rows = listAllVisitorRows(uid)
+                    val remotePasses = mutableSetOf<String>()
+                    for (data in rows) {
+                        val parsed = parseVisitorRow(data) ?: continue
+                        remotePasses.add(parsed.entity.passNumber)
+                        onVisitorUpsert(parsed)
                     }
+                    if (knownPassNumbers.isNotEmpty()) {
+                        val deleted = knownPassNumbers - remotePasses
+                        for (pass in deleted) {
+                            onVisitorDeleted?.invoke(pass)
+                        }
+                    }
+                    knownPassNumbers.clear()
+                    knownPassNumbers.addAll(remotePasses)
+                    _lastSyncDiagnostic.value = null
+                } catch (e: Exception) {
+                    Log.w(TAG, "Visitor sync poll notice: ${e.message}")
+                    _lastSyncDiagnostic.value = "Visitor sync paused: ${e.message ?: "Check Appwrite table permissions"}"
                 }
-                knownPassNumbers.clear()
-                knownPassNumbers.addAll(remotePasses)
-            } catch (e: Exception) {
-                Log.w(TAG, "Visitor sync poll notice: ${e.message}")
             }
         }
 

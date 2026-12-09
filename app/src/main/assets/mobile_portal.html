@@ -1589,8 +1589,8 @@
 
       var nowTs = Date.now();
       var formattedTime = formatTimeNow();
-      var passNumber = "WEB-REG-" + nowTs + "-" + Math.floor(1000 + Math.random() * 9000);
-      // Deterministic rowId bound to this one-time QR sessionId so Appwrite enforces single-use (409 on replay)
+      // Bind passNumber & deterministic rowId to this one-time QR sessionId (matches existing Appwrite visitors schema; 409 on replay)
+      var passNumber = "WEB-REG-" + sessionId;
       var safeRowId = toSafeRowId(sessionId);
 
       var visitorPayload = {
@@ -1608,8 +1608,7 @@
         timestamp: nowTs,
         checkInFormattedTime: formattedTime.slice(0, 64),
         status: "CHECKED_IN",
-        userId: tenantUid.slice(0, 64),
-        kioskSessionId: sessionId.slice(0, 64)
+        userId: tenantUid.slice(0, 64)
       };
 
       var createUrl = APPWRITE_ENDPOINT + "/tablesdb/" + APPWRITE_DATABASE_ID + "/tables/" + APPWRITE_TABLE_VISITORS + "/rows";
@@ -1637,7 +1636,12 @@
         }
 
         if (!writeRes.ok) {
-          showAlertMessage('Could not sync check-in with the kiosk server (HTTP ' + writeRes.status + '). Please verify the QR code is still active and try again.');
+          var serverMsg = '';
+          try {
+            var errJson = await writeRes.json();
+            if (errJson && errJson.message) serverMsg = ' — ' + errJson.message;
+          } catch (parseErr) {}
+          showAlertMessage('Could not sync check-in with the kiosk server (HTTP ' + writeRes.status + serverMsg + '). Please verify the QR code is still active and try again.');
           if (btn) {
             btn.innerText = 'Complete Check-In & Sync to Kiosk';
             btn.disabled = false;

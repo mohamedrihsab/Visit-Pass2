@@ -23,6 +23,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.security.SecureRandom
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -101,6 +103,11 @@ class VisitorViewModel(
 
     private val _isGoogleProviderDisabledError = MutableStateFlow(false)
     val isGoogleProviderDisabledError: StateFlow<Boolean> = _isGoogleProviderDisabledError.asStateFlow()
+
+    val isDevAppwriteActive: Boolean
+        get() = appwriteService.isDevIntegrationActive
+
+    val cloudSyncDiagnostic: StateFlow<String?> = appwriteService.lastSyncDiagnostic
 
     // 3 User Roles: VISITOR_KIOSK, RECEPTIONIST, ADMIN
     private val _userRole = MutableStateFlow(kioskPrefs.userRole)
@@ -192,15 +199,26 @@ class VisitorViewModel(
     private val touchlessQrRandom = SecureRandom()
 
     private fun generateTouchlessSessionId(branch: Branch = _activeBranch.value): String {
-        val (prefix, cityCode) = repository.resolvePrefixAndCity(branch)
-        val term = kioskPrefs.kioskTerminalId.ifBlank { "01" }
-        val bytes = ByteArray(6)
+        val (_, cityCode) = repository.resolvePrefixAndCity(branch)
+        val cleanCity = cityCode.filter { it.isLetterOrDigit() }.uppercase().take(4).ifBlank { "DXB" }
+        val term = kioskPrefs.kioskTerminalId.filter { it.isLetterOrDigit() }.take(3).ifBlank { "01" }
+        val bytes = ByteArray(4)
         touchlessQrRandom.nextBytes(bytes)
         val nonce = bytes.joinToString("") { "%02X".format(it) }
-        return "KS-$prefix-$cityCode-T$term-$nonce"
+        return "KS-$cleanCity-T$term-$nonce"
     }
 
-    private val _touchlessSessionId = MutableStateFlow(generateTouchlessSessionId())
+    private fun loadOrCreateTouchlessSessionId(branch: Branch = _activeBranch.value): String {
+        val saved = kioskPrefs.currentTouchlessSessionId
+        if (saved.isNotBlank() && !kioskPrefs.isQrSessionConsumed(saved)) {
+            return saved
+        }
+        val fresh = generateTouchlessSessionId(branch)
+        kioskPrefs.currentTouchlessSessionId = fresh
+        return fresh
+    }
+
+    private val _touchlessSessionId = MutableStateFlow(loadOrCreateTouchlessSessionId())
     val touchlessSessionId: StateFlow<String> = _touchlessSessionId.asStateFlow()
 
     val touchlessQrUrl: StateFlow<String> = combine(
@@ -245,6 +263,7 @@ class VisitorViewModel(
             kioskPrefs.markQrSessionConsumed(previous)
         }
         val nextSession = generateTouchlessSessionId(branch)
+        kioskPrefs.currentTouchlessSessionId = nextSession
         _touchlessSessionId.value = nextSession
         if (publishToCloud) {
             publishLiveQrSessionToCloud(nextSession)
@@ -399,7 +418,7 @@ class VisitorViewModel(
         _departmentEmails.value = kioskPrefs.getDepartmentEmails()
         val freshActiveBranch = BranchRegistry.getBranchByName(kioskPrefs.activeBranchName, freshBranches)
         _activeBranch.value = freshActiveBranch
-        _touchlessSessionId.value = generateTouchlessSessionId(freshActiveBranch)
+        _touchlessSessionId.value = loadOrCreateTouchlessSessionId(freshActiveBranch)
         _adminPin.value = kioskPrefs.adminPin
         _receptionistPin.value = kioskPrefs.receptionistPin
         _autoResetSeconds.value = kioskPrefs.kioskAutoResetSeconds
@@ -412,7 +431,7 @@ class VisitorViewModel(
         syncFormWithBranch(freshActiveBranch)
     }
 
-    private fun handleAccountSession(user: AppwriteUser?) {
+    private fun handleAccountSession(user: AppwriteUser?, syncSettingsAfter: Boolean = false) {
         _currentUser.value = user
         if (user == null) {
             activeSyncedUid = null
@@ -421,6 +440,9 @@ class VisitorViewModel(
         }
 
         if (activeSyncedUid == user.uid) {
+            if (syncSettingsAfter) {
+                syncAllSettingsToCloud()
+            }
             return
         }
         activeSyncedUid = user.uid
@@ -429,6 +451,9 @@ class VisitorViewModel(
         val isSwitchingAccounts = previousUid != null && previousUid != user.uid
 
         viewModelScope.launch(Dispatchers.IO) {
+            if (appwriteService.isDevIntegrationActive) {
+                appwriteService.provisionDevTablesAndPermissions(force = false)
+            }
             if (isSwitchingAccounts) {
                 appwriteService.stopRealtimeSync()
                 repository.clearLocalVisitorsOnly()
@@ -439,10 +464,20 @@ class VisitorViewModel(
             }
             kioskPrefs.lastSignedInUid = user.uid
             repository.cleanupDuplicateVisitors()
+            val activeBranchId = _activeBranch.value.id
+            val cloudQr = appwriteService.fetchActiveQrSessionFromCloud(activeBranchId)?.trim().orEmpty()
             withContext(Dispatchers.Main) {
+                if (cloudQr.isNotBlank() && !kioskPrefs.isQrSessionConsumed(cloudQr)) {
+                    kioskPrefs.currentTouchlessSessionId = cloudQr
+                    _touchlessSessionId.value = cloudQr
+                } else {
+                    publishLiveQrSessionToCloud(_touchlessSessionId.value)
+                }
                 attachOrganizationSettingsListener()
                 startLiveMultiDeviceSync()
-                publishLiveQrSessionToCloud(_touchlessSessionId.value)
+                if (syncSettingsAfter) {
+                    syncAllSettingsToCloud()
+                }
             }
             syncAllPending(silent = true)
         }
@@ -475,8 +510,7 @@ class VisitorViewModel(
         viewModelScope.launch {
             val res = appwriteService.registerWithEmail(name, email, password)
             res.onSuccess { user ->
-                handleAccountSession(user)
-                syncAllSettingsToCloud()
+                handleAccountSession(user, syncSettingsAfter = true)
                 syncAllPending(silent = false)
                 _eventFlow.emit(UiEvent.ShowSnackbar("Created Appwrite account for ${user.email}"))
             }.onFailure { err ->
@@ -548,9 +582,8 @@ class VisitorViewModel(
                             cookieKey = parsed.cookieKey
                         )
                         res.onSuccess { user ->
-                            handleAccountSession(user)
+                            handleAccountSession(user, syncSettingsAfter = true)
                             _isAuthResolved.value = true
-                            syncAllSettingsToCloud()
                             syncAllPending(silent = false)
                             val msg = "Signed in with Google (${user.displayName ?: user.email})."
                             _oAuthStatusMessage.value = true to msg
@@ -568,12 +601,45 @@ class VisitorViewModel(
         }
     }
 
+    fun provisionDevAppwriteSchema(onComplete: (Result<String>) -> Unit) {
+        viewModelScope.launch {
+            val res = appwriteService.provisionDevTablesAndPermissions(force = true)
+            res.onSuccess { msg ->
+                val activeUser = appwriteService.currentUser ?: appwriteService.activateDevIntegrationSession()
+                handleAccountSession(activeUser, syncSettingsAfter = true)
+                syncAllPending(silent = false)
+                _eventFlow.emit(UiEvent.ShowSnackbar(msg))
+            }.onFailure { err ->
+                _eventFlow.emit(UiEvent.ShowSnackbar(err.message ?: "Appwrite dev schema setup failed."))
+            }
+            onComplete(res)
+        }
+    }
+
+    fun activateDevAppwriteSession(onComplete: ((Result<AppwriteUser>) -> Unit)? = null) {
+        viewModelScope.launch {
+            val devUser = appwriteService.activateDevIntegrationSession()
+            if (devUser != null) {
+                handleAccountSession(devUser, syncSettingsAfter = true)
+                _isAuthResolved.value = true
+                _eventFlow.emit(UiEvent.ShowSnackbar("Connected using Appwrite Development Integration."))
+                onComplete?.invoke(Result.success(devUser))
+            } else {
+                val err = IllegalStateException("APPWRITE_DEV_API_KEY is not configured in Secrets.")
+                _eventFlow.emit(UiEvent.ShowSnackbar(err.message!!))
+                onComplete?.invoke(Result.failure(err))
+            }
+        }
+    }
+
     fun testAndInitAppwrite(onComplete: (Result<String>) -> Unit) {
         viewModelScope.launch {
+            if (appwriteService.isDevIntegrationActive) {
+                appwriteService.provisionDevTablesAndPermissions(force = false)
+            }
             val res = appwriteService.testSessionTablesDbConnection()
             res.onSuccess { msg ->
-                handleAccountSession(appwriteService.currentUser)
-                syncAllSettingsToCloud()
+                handleAccountSession(appwriteService.currentUser, syncSettingsAfter = true)
                 syncAllPending(silent = false)
                 _eventFlow.emit(UiEvent.ShowSnackbar(msg))
             }.onFailure { err ->
@@ -621,8 +687,7 @@ class VisitorViewModel(
             if (appwriteService.isAuthenticated) {
                 val res = appwriteService.testSessionTablesDbConnection()
                 res.onSuccess { msg ->
-                    handleAccountSession(appwriteService.currentUser)
-                    syncAllSettingsToCloud()
+                    handleAccountSession(appwriteService.currentUser, syncSettingsAfter = true)
                     syncAllPending(silent = false)
                     _eventFlow.emit(UiEvent.ShowSnackbar("Server updated & $msg"))
                 }.onFailure { err ->
@@ -673,6 +738,8 @@ class VisitorViewModel(
         return "${v.fullName.trim().lowercase()}|${v.mobileNumber.trim()}|${v.timestamp}"
     }
 
+    private val remoteUpsertMutex = Mutex()
+
     fun startLiveMultiDeviceSync() {
         appwriteService.startRealtimeMultiDeviceSync(
             scope = viewModelScope,
@@ -680,66 +747,81 @@ class VisitorViewModel(
                 repository.deleteRemoteVisitorByPassNumber(passNumber)
             },
             onVisitorUpsert = { record ->
-                val remote = record.entity
-                val remoteSession = record.kioskSessionId.trim()
-                val remoteRowId = record.remoteRowId.trim()
-                val visitorSig = buildVisitorSignature(remote)
-                val alreadyProcessed = processedRemotePassNumbers.contains(remote.passNumber) ||
-                        processedRemotePassNumbers.contains(visitorSig) ||
-                        kioskPrefs.isRemoteVisitorProcessed(remote.passNumber) ||
-                        kioskPrefs.isRemoteVisitorProcessed(visitorSig)
+                remoteUpsertMutex.withLock {
+                    val remote = record.entity
+                    val remoteSession = record.kioskSessionId.trim()
+                    val remoteRowId = record.remoteRowId.trim()
+                    val visitorSig = buildVisitorSignature(remote)
+                    val alreadyProcessed = processedRemotePassNumbers.contains(remote.passNumber) ||
+                            processedRemotePassNumbers.contains(visitorSig) ||
+                            kioskPrefs.isRemoteVisitorProcessed(remote.passNumber) ||
+                            kioskPrefs.isRemoteVisitorProcessed(visitorSig)
 
-                val isWebPortalSubmission = remote.passNumber.startsWith("WEB-REG-", ignoreCase = true) ||
-                        remoteSession.isNotBlank()
-                if (isWebPortalSubmission && !alreadyProcessed) {
-                    val activeSession = _touchlessSessionId.value
-                    val isSessionValid = remoteSession.isNotBlank() &&
-                            remoteSession.equals(activeSession, ignoreCase = true) &&
-                            !kioskPrefs.isQrSessionConsumed(remoteSession)
-                    if (!isSessionValid) {
-                        val rowToDelete = remoteRowId.ifBlank { remote.passNumber }
-                        if (rowToDelete.isNotBlank() && appwriteService.isAuthenticated) {
-                            viewModelScope.launch(Dispatchers.IO) {
+                    val isWebPortalSubmission = remote.passNumber.startsWith("WEB-REG-", ignoreCase = true) ||
+                            remoteSession.isNotBlank()
+                    var shouldRotateAfterWebSubmission = false
+                    if (isWebPortalSubmission && !alreadyProcessed) {
+                        val activeSession = _touchlessSessionId.value
+                        val matchesLocal = remoteSession.isNotBlank() &&
+                                remoteSession.equals(activeSession, ignoreCase = true)
+                        val matchesCloud = if (!matchesLocal && remoteSession.isNotBlank()) {
+                            appwriteService.fetchActiveQrSessionFromCloud(_activeBranch.value.id)
+                                ?.trim()
+                                ?.equals(remoteSession, ignoreCase = true) == true
+                        } else {
+                            false
+                        }
+                        val isSessionValid = remoteSession.isNotBlank() &&
+                                (matchesLocal || matchesCloud) &&
+                                !kioskPrefs.isQrSessionConsumed(remoteSession)
+                        if (!isSessionValid) {
+                            val rowToDelete = remoteRowId.ifBlank { remote.passNumber }
+                            if (rowToDelete.isNotBlank() && appwriteService.isAuthenticated) {
                                 appwriteService.deleteObsoletePassDocument(rowToDelete)
                             }
+                            return@withLock
                         }
-                        return@startRealtimeMultiDeviceSync
+                        shouldRotateAfterWebSubmission = true
                     }
-                    // Immediately invalidate the submitted QR code and publish a fresh token so the link cannot be reused
-                    kioskPrefs.markQrSessionConsumed(remoteSession)
-                    withContext(Dispatchers.Main) {
-                        rotateTouchlessSession(_activeBranch.value, publishToCloud = true)
+
+                    val upsertResult = repository.upsertRemoteVisitor(remote, _activeBranch.value)
+                    val savedVisitor = upsertResult.visitor
+
+                    processedRemotePassNumbers.add(remote.passNumber)
+                    processedRemotePassNumbers.add(savedVisitor.passNumber)
+                    processedRemotePassNumbers.add(visitorSig)
+                    kioskPrefs.markRemoteVisitorProcessed(
+                        remote.passNumber,
+                        savedVisitor.passNumber,
+                        visitorSig
+                    )
+                    if (shouldRotateAfterWebSubmission && remoteSession.isNotBlank()) {
+                        kioskPrefs.markQrSessionConsumed(remoteSession)
                     }
-                }
 
-                val upsertResult = repository.upsertRemoteVisitor(remote, _activeBranch.value)
-                val savedVisitor = upsertResult.visitor
-
-                processedRemotePassNumbers.add(remote.passNumber)
-                processedRemotePassNumbers.add(savedVisitor.passNumber)
-                processedRemotePassNumbers.add(visitorSig)
-                kioskPrefs.markRemoteVisitorProcessed(
-                    remote.passNumber,
-                    savedVisitor.passNumber,
-                    visitorSig
-                )
-
-                val obsoletePass = upsertResult.obsoleteRemotePassNumber
-                val rowToDelete = when {
-                    obsoletePass != null && remoteRowId.isNotBlank() && remoteRowId != savedVisitor.passNumber -> remoteRowId
-                    obsoletePass != null -> obsoletePass
-                    else -> null
-                }
-                if (rowToDelete != null && appwriteService.isAuthenticated) {
-                    viewModelScope.launch(Dispatchers.IO) {
-                        appwriteService.saveVisitorToCloud(savedVisitor)
-                        appwriteService.deleteObsoletePassDocument(rowToDelete)
+                    val obsoletePass = upsertResult.obsoleteRemotePassNumber
+                    val rowToDelete = when {
+                        obsoletePass != null && remoteRowId.isNotBlank() && remoteRowId != savedVisitor.passNumber -> remoteRowId
+                        obsoletePass != null -> obsoletePass
+                        else -> null
                     }
-                }
+                    if (rowToDelete != null && appwriteService.isAuthenticated) {
+                        val cloudSaveRes = appwriteService.saveVisitorToCloud(savedVisitor)
+                        if (cloudSaveRes.isSuccess) {
+                            appwriteService.deleteObsoletePassDocument(rowToDelete)
+                        }
+                    }
 
-                // Only trigger live pass popup and email if this is a brand-new check-in not previously in local DB
-                if (upsertResult.isNewlyInserted && !alreadyProcessed) {
-                    handleIncomingRemoteVisitor(savedVisitor)
+                    if (shouldRotateAfterWebSubmission) {
+                        withContext(Dispatchers.Main) {
+                            rotateTouchlessSession(_activeBranch.value, publishToCloud = true)
+                        }
+                    }
+
+                    // Only trigger live pass popup and email if this is a brand-new check-in not previously in local DB
+                    if (upsertResult.isNewlyInserted && !alreadyProcessed) {
+                        handleIncomingRemoteVisitor(savedVisitor)
+                    }
                 }
             }
         )
@@ -788,8 +870,6 @@ class VisitorViewModel(
                     _activeBranch.value = updatedActive
                     if (previousBranchId != updatedActive.id || _touchlessSessionId.value.isBlank()) {
                         rotateTouchlessSession(updatedActive, publishToCloud = true)
-                    } else {
-                        publishLiveQrSessionToCloud(_touchlessSessionId.value)
                     }
                     kioskPrefs.activeBranchName = updatedActive.name
                     syncFormWithBranch(updatedActive)

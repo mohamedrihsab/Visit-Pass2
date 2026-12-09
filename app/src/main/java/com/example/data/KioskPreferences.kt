@@ -257,6 +257,7 @@ class KioskPreferences(
         private const val KEY_KIOSK_TERMINAL_ID = "key_kiosk_terminal_id"
         private const val KEY_PROCESSED_REMOTE_KEYS = "key_processed_remote_keys"
         private const val KEY_CONSUMED_QR_SESSIONS = "key_consumed_qr_sessions"
+        private const val KEY_CURRENT_TOUCHLESS_SESSION_ID = "key_current_touchless_session_id"
         private const val KEY_KIOSK_LAUNCHER_ENABLED = "key_kiosk_launcher_enabled"
         private const val KEY_DISABLE_NOTIFICATION_PANEL = "key_disable_notification_panel"
         private const val KEY_LAST_SIGNED_IN_UID = "key_last_signed_in_uid"
@@ -313,6 +314,14 @@ class KioskPreferences(
         val capped = if (updated.size > 500) updated.toList().takeLast(500).toSet() else updated
         prefs.edit().putStringSet(KEY_CONSUMED_QR_SESSIONS, capped).apply()
     }
+
+    var currentTouchlessSessionId: String
+        get() = prefs.getString(KEY_CURRENT_TOUCHLESS_SESSION_ID, "")?.trim().orEmpty()
+        set(value) {
+            val clean = value.trim()
+            if (clean.isBlank()) prefs.edit().remove(KEY_CURRENT_TOUCHLESS_SESSION_ID).apply()
+            else prefs.edit().putString(KEY_CURRENT_TOUCHLESS_SESSION_ID, clean).apply()
+        }
 
     var touchlessGithubPageUrl: String
         get() {
@@ -422,6 +431,7 @@ class KioskPreferences(
         editor.remove(KEY_SMTP_SYNC_PASSPHRASE)
         editor.remove(KEY_PROCESSED_REMOTE_KEYS)
         editor.remove(KEY_CONSUMED_QR_SESSIONS)
+        editor.remove(KEY_CURRENT_TOUCHLESS_SESSION_ID)
         editor.remove(KEY_LAST_SIGNED_IN_UID)
         prefs.all.keys.filter { it.startsWith("seq_") }.forEach { key ->
             editor.remove(key)
